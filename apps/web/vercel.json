@@ -1,0 +1,20 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://kilo-api.fly.dev/api/:path*"
+    },
+    {
+      "source": "/docs",
+      "destination": "https://kilo-api.fly.dev/docs"
+    },
+    {
+      "source": "/openapi.json",
+      "destination": "https://kilo-api.fly.dev/openapi.json"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}
