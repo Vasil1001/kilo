@@ -14,9 +14,9 @@ export default defineConfig({
       manifest: {
         name: 'Kilo — Weightlifting & Progressive Overload',
         short_name: 'Kilo',
-        description: 'Mobile-first weightlifting & progressive overload tracker.',
-        theme_color: '#09090b',
-        background_color: '#09090b',
+        description: 'Minimalist weightlifting & progressive overload tracker.',
+        theme_color: '#000000',
+        background_color: '#000000',
         display: 'standalone',
         orientation: 'portrait',
         start_url: '/',

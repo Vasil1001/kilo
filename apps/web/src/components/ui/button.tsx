@@ -3,20 +3,25 @@ import type { ButtonHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 rounded-xl font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:pointer-events-none disabled:opacity-50 active:scale-[0.99] cursor-pointer select-none',
+  'inline-flex items-center justify-center gap-2 rounded-full font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-mint)] disabled:pointer-events-none disabled:opacity-45 active:scale-[0.98] cursor-pointer select-none',
   {
     variants: {
       variant: {
-        primary: 'bg-emerald-500 text-zinc-950 hover:bg-emerald-400',
-        secondary: 'bg-zinc-800 text-zinc-100 hover:bg-zinc-700 border border-zinc-700',
-        outline: 'border border-zinc-700 bg-transparent text-zinc-100 hover:bg-zinc-900',
-        ghost: 'text-zinc-300 hover:bg-zinc-900 hover:text-zinc-50',
-        danger: 'bg-rose-500/15 text-rose-300 border border-rose-500/30 hover:bg-rose-500/25',
+        primary: 'bg-[var(--accent-mint)] text-[#04140d] hover:brightness-105',
+        contrast: 'bg-[var(--contrast-bg)] text-[var(--contrast-ink)] hover:opacity-90',
+        secondary:
+          'bg-[var(--bg-elevated)] text-[var(--ink-primary)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)]',
+        outline:
+          'border border-[var(--border-strong)] bg-transparent text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]',
+        ghost:
+          'text-[var(--ink-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--ink-primary)]',
+        danger:
+          'bg-[var(--accent-rose-soft)] text-[var(--accent-rose-ink)] border border-rose-500/25 hover:bg-rose-500/20',
       },
       size: {
-        default: 'min-h-11 px-4 py-2 text-sm',
-        sm: 'min-h-11 px-3 py-1.5 text-xs',
-        lg: 'min-h-12 px-5 py-3 text-base',
+        default: 'min-h-11 px-5 py-2 text-sm',
+        sm: 'min-h-11 px-3.5 py-1.5 text-xs',
+        lg: 'min-h-12 px-6 py-3 text-base',
         icon: 'min-h-11 min-w-11 p-0',
       },
     },

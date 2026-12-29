@@ -1,23 +1,36 @@
-import { ExternalLink, LogOut, Scale, Sparkles } from 'lucide-react';
+import { ExternalLink, LogOut, Moon, Scale, Sparkles, Sun } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle } from '@/components/ui/card';
-import { useDemoLogin, useLogout, useMe, useUpdateUnitPref } from '@/hooks/queries';
+import { useDemoLogin, useLogout, useMe, useUpdateProfile } from '@/hooks/queries';
+import { useThemeStore } from '@/stores/theme.store';
 
 export function SettingsPage() {
   const { data: user } = useMe();
-  const updateUnitMutation = useUpdateUnitPref();
+  const updateProfileMutation = useUpdateProfile();
   const logoutMutation = useLogout();
   const demoMutation = useDemoLogin();
+  const theme = useThemeStore((s) => s.theme);
+  const setTheme = useThemeStore((s) => s.setTheme);
 
   if (!user) return null;
+
+  const actionError = updateProfileMutation.error ?? demoMutation.error ?? logoutMutation.error;
 
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-xl font-bold tracking-tight">Settings</h1>
-        <p className="text-xs text-zinc-400">Units, account preferences, and API documentation.</p>
+        <h1 className="text-2xl font-bold tracking-tight">Settings</h1>
+        <p className="text-xs text-[var(--ink-muted)]">
+          Appearance, weight units, and API documentation.
+        </p>
       </div>
+
+      {actionError ? (
+        <div className="rounded-2xl border border-rose-500/30 bg-[var(--accent-rose-soft)] p-3 text-xs text-[var(--accent-rose-ink)]">
+          {actionError instanceof Error ? actionError.message : 'Unable to complete action'}
+        </div>
+      ) : null}
 
       <Card>
         <CardHeader>
@@ -28,15 +41,23 @@ export function SettingsPage() {
             <Badge variant="emerald">Standard</Badge>
           )}
         </CardHeader>
-        <div className="space-y-2 text-sm text-zinc-300">
-          <div className="flex items-center justify-between">
-            <span className="text-zinc-400">Email</span>
-            <span className="font-mono text-xs text-zinc-100">{user.email}</span>
+        <div className="space-y-2 text-sm text-[var(--ink-secondary)]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[var(--ink-muted)]">{user.isDemo ? 'Session' : 'Email'}</span>
+            {user.isDemo ? (
+              <span className="truncate text-xs font-medium text-[var(--ink-primary)]">
+                Guest Demo Sandbox
+              </span>
+            ) : (
+              <span className="truncate font-mono text-xs text-[var(--ink-primary)]">
+                {user.email}
+              </span>
+            )}
           </div>
           {user.isDemo && user.demoExpiresAt ? (
-            <div className="flex items-center justify-between">
-              <span className="text-zinc-400">Expires</span>
-              <span className="text-xs text-amber-200">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[var(--ink-muted)]">Expires</span>
+              <span className="text-xs tabular-nums text-[var(--accent-amber-ink)]">
                 {new Date(user.demoExpiresAt).toLocaleString()}
               </span>
             </div>
@@ -46,12 +67,34 @@ export function SettingsPage() {
 
       <Card>
         <CardHeader>
+          <CardTitle>Appearance</CardTitle>
+        </CardHeader>
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            variant={theme === 'dark' ? 'primary' : 'secondary'}
+            onClick={() => setTheme('dark')}
+          >
+            <Moon className="h-4 w-4" />
+            Dark (OLED)
+          </Button>
+          <Button
+            variant={theme === 'light' ? 'primary' : 'secondary'}
+            onClick={() => setTheme('light')}
+          >
+            <Sun className="h-4 w-4" />
+            Light
+          </Button>
+        </div>
+      </Card>
+
+      <Card>
+        <CardHeader>
           <div className="flex items-center gap-2">
-            <Scale className="h-4 w-4 text-emerald-400" />
+            <Scale className="h-4 w-4 text-[var(--accent-mint)]" />
             <CardTitle>Weight Unit Preference</CardTitle>
           </div>
         </CardHeader>
-        <p className="mb-3 text-xs text-zinc-400">
+        <p className="mb-3 text-xs text-[var(--ink-muted)]">
           Weights are stored canonically in kilograms and converted cleanly in the UI.
         </p>
         <div className="grid grid-cols-2 gap-2">
@@ -60,11 +103,11 @@ export function SettingsPage() {
             return (
               <Button
                 key={unit}
-                variant={active ? 'primary' : 'outline'}
+                variant={active ? 'primary' : 'secondary'}
                 onClick={() => {
-                  if (!active) updateUnitMutation.mutate({ unitPref: unit });
+                  if (!active) updateProfileMutation.mutate({ unitPref: unit });
                 }}
-                disabled={updateUnitMutation.isPending}
+                disabled={updateProfileMutation.isPending}
               >
                 {unit === 'kg' ? 'Kilograms (kg)' : 'Pounds (lb)'}
               </Button>
@@ -82,10 +125,10 @@ export function SettingsPage() {
             href="/docs"
             target="_blank"
             rel="noreferrer"
-            className="flex min-h-11 w-full items-center justify-between rounded-xl border border-zinc-800 bg-zinc-950 px-4 text-sm font-medium text-zinc-200 hover:bg-zinc-900"
+            className="flex min-h-11 w-full items-center justify-between rounded-full border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-5 text-sm font-semibold text-[var(--ink-primary)] transition-colors hover:border-[var(--border-strong)]"
           >
             <span>OpenAPI 3.1 Interactive Docs</span>
-            <ExternalLink className="h-4 w-4 text-zinc-400" />
+            <ExternalLink className="h-4 w-4 text-[var(--ink-muted)]" />
           </a>
 
           <Button
@@ -94,7 +137,7 @@ export function SettingsPage() {
             onClick={() => demoMutation.mutate()}
             disabled={demoMutation.isPending}
           >
-            <Sparkles className="h-4 w-4" />
+            <Sparkles className="h-4 w-4 text-[var(--accent-mint)]" />
             {demoMutation.isPending ? 'Creating fresh demo...' : 'Start Fresh 8-Week Guest Demo'}
           </Button>
 
