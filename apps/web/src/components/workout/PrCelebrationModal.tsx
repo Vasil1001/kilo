@@ -9,6 +9,7 @@ interface PrCelebrationModalProps {
   result: CompleteSessionResponse | null;
   unit: UnitPref;
   onClose: () => void;
+  actionLabel?: string;
 }
 
 function prLabel(type: PrType): string {
@@ -22,7 +23,12 @@ function prLabel(type: PrType): string {
   }
 }
 
-export function PrCelebrationModal({ result, unit, onClose }: PrCelebrationModalProps) {
+export function PrCelebrationModal({
+  result,
+  unit,
+  onClose,
+  actionLabel = 'View History',
+}: PrCelebrationModalProps) {
   if (!result) return null;
 
   const prs = result.newPersonalRecords;
@@ -36,15 +42,15 @@ export function PrCelebrationModal({ result, unit, onClose }: PrCelebrationModal
     >
       <div className="space-y-4">
         <div className="grid grid-cols-2 gap-3">
-          <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-3.5 text-center">
-            <p className="text-xs text-zinc-400">Total Volume</p>
-            <p className="mt-1 text-lg font-bold text-emerald-400">
+          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3.5 text-center">
+            <p className="text-xs text-[var(--ink-muted)]">Total Volume</p>
+            <p className="mt-1 text-lg font-bold tabular-nums text-[var(--accent-mint)]">
               {formatVolume(result.totalVolumeKg, unit)}
             </p>
           </div>
-          <div className="rounded-xl border border-zinc-800 bg-zinc-900 p-3.5 text-center">
-            <p className="text-xs text-zinc-400">Working Sets</p>
-            <p className="mt-1 text-lg font-bold text-zinc-100">
+          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3.5 text-center">
+            <p className="text-xs text-[var(--ink-muted)]">Working Sets</p>
+            <p className="mt-1 text-lg font-bold tabular-nums text-[var(--ink-primary)]">
               {result.session.workingSetsCount}
             </p>
           </div>
@@ -52,20 +58,20 @@ export function PrCelebrationModal({ result, unit, onClose }: PrCelebrationModal
 
         {prs.length > 0 ? (
           <div className="space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-amber-300">
-              <Trophy className="h-4 w-4 text-amber-400" />
+            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--accent-amber-ink)]">
+              <Trophy className="h-4 w-4 text-[var(--accent-amber)]" />
               Personal Records Awarded ({prs.length})
             </div>
             {prs.map((pr) => (
               <div
                 key={pr.id}
-                className="flex items-center justify-between rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5"
+                className="flex items-center justify-between rounded-2xl border border-amber-500/30 bg-[var(--accent-amber-soft)] px-3.5 py-2.5"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-zinc-100">
+                  <p className="truncate text-sm font-semibold text-[var(--ink-primary)]">
                     {pr.exerciseName ?? 'Exercise'}
                   </p>
-                  <p className="text-xs text-amber-200/80">
+                  <p className="text-xs tabular-nums text-[var(--accent-amber-ink)]">
                     {formatDisplayWeight(pr.weightKg, unit)} × {pr.reps} reps
                   </p>
                 </div>
@@ -77,9 +83,9 @@ export function PrCelebrationModal({ result, unit, onClose }: PrCelebrationModal
             ))}
           </div>
         ) : (
-          <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 text-center">
-            <CheckCircle2 className="mx-auto mb-1.5 h-6 w-6 text-emerald-400" />
-            <p className="text-sm font-medium text-zinc-200">
+          <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-4 text-center">
+            <CheckCircle2 className="mx-auto mb-1.5 h-6 w-6 text-[var(--accent-mint)]" />
+            <p className="text-sm font-medium text-[var(--ink-primary)]">
               {result.session.isDeload
                 ? 'Deload session saved — recovery locked in.'
                 : 'Session saved & progression targets updated.'}
@@ -87,8 +93,8 @@ export function PrCelebrationModal({ result, unit, onClose }: PrCelebrationModal
           </div>
         )}
 
-        <Button size="lg" className="w-full" onClick={onClose}>
-          View History
+        <Button variant="contrast" size="lg" className="w-full" onClick={onClose}>
+          {actionLabel}
         </Button>
       </div>
     </Sheet>
