@@ -1,9 +1,11 @@
 import {
   calculateGuardedE1rm,
   calculateSetVolume,
+  computeBarbellPlatesPerSide,
   formatWeight,
   kgToLb,
   lbToKg,
+  toLocalDateKey,
 } from '@kilo/shared';
 import { describe, expect, it } from 'vitest';
 
@@ -39,5 +41,18 @@ describe('math helpers & guarded Epley e1RM', () => {
     expect(formatWeight(80, 'lb')).toBe('176.4 lb');
     expect(calculateSetVolume(80, 8, 'working')).toBe(640);
     expect(calculateSetVolume(40, 8, 'warmup')).toBe(0);
+  });
+
+  it('computes per-side Olympic barbell plate breakdowns in kg and lb', () => {
+    expect(computeBarbellPlatesPerSide(20, 'kg')).toBe('Empty 20 kg bar');
+    expect(computeBarbellPlatesPerSide(100, 'kg')).toBe('25 + 15 kg per side');
+    expect(computeBarbellPlatesPerSide(62.5, 'kg')).toBe('20 + 1.25 kg per side');
+    expect(computeBarbellPlatesPerSide(20, 'lb')).toBe('Empty 45 lb bar');
+    expect(computeBarbellPlatesPerSide(lbToKg(225), 'lb')).toBe('2×45 lb per side');
+  });
+
+  it('formats local YYYY-MM-DD calendar date keys cleanly', () => {
+    expect(toLocalDateKey(new Date(2026, 0, 5, 23, 30))).toBe('2026-01-05');
+    expect(toLocalDateKey(new Date(2026, 11, 25, 0, 15))).toBe('2026-12-25');
   });
 });

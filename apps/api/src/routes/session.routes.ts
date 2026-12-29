@@ -1,6 +1,7 @@
 import {
   CompleteSessionBodySchema,
   CreateSessionBodySchema,
+  QuickLogExerciseBodySchema,
   SessionIdParamsSchema,
   SessionListQuerySchema,
   UpsertSessionSetsBodySchema,
@@ -11,6 +12,7 @@ import {
   getSessionDetail,
   getSessions,
   postCompleteSession,
+  postQuickLogExercise,
   postSession,
   putSessionSets,
 } from '../controllers/session.controller.js';
@@ -21,6 +23,11 @@ export const sessionRouter = Router();
 
 sessionRouter.use(requireAuth);
 
+sessionRouter.post(
+  '/quick-log',
+  validateRequest({ body: QuickLogExerciseBodySchema }),
+  postQuickLogExercise,
+);
 sessionRouter.post('/', validateRequest({ body: CreateSessionBodySchema }), postSession);
 sessionRouter.get('/', validateRequest({ query: SessionListQuerySchema }), getSessions);
 sessionRouter.get('/:id', validateRequest({ params: SessionIdParamsSchema }), getSessionDetail);

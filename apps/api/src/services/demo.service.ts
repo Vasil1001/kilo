@@ -6,6 +6,7 @@ import {
   exercises,
   routineExercises,
   routines,
+  userPinnedExercises,
   users,
   workoutSessions,
   workoutSets,
@@ -24,6 +25,10 @@ const DEMO_EXERCISE_NAMES = [
   'Leg Press',
   'Lying Leg Curl',
   'Standing Calf Raise',
+  'EZ-Bar Preacher Curl',
+  'Machine Chest Press',
+  'Single-Arm Cable Triceps Extension',
+  'Seated Ab Crunch Machine',
 ] as const;
 
 type DemoExerciseName = (typeof DEMO_EXERCISE_NAMES)[number];
@@ -32,6 +37,7 @@ interface PlannedSetSpec {
   weightKg: number;
   reps: number;
   rir: number | null;
+  jointDiscomfort?: boolean;
 }
 
 const UPPER_BENCH_PROGRESSION: PlannedSetSpec[][] = [
@@ -227,6 +233,7 @@ export async function provisionGuestDemo(): Promise<IssuedAuthBundle> {
         // Demo accounts authenticate exclusively via 1-click provisioning + tokens
         passwordHash: `demo_disabled_${demoUuid}`,
         unitPref: 'kg',
+        hasCompletedOnboarding: true,
         isDemo: true,
         demoExpiresAt,
       })
@@ -393,7 +400,7 @@ export async function provisionGuestDemo(): Promise<IssuedAuthBundle> {
 
     for (let week = 0; week < 8; week++) {
       const upperDaysAgo = (7 - week) * 7 + 3;
-      const upperStart = new Date(now.getTime() - upperDaysAgo * dayMs - 55 * 60 * 1000);
+      const upperStart = new Date(now.getTime() - upperDaysAgo * dayMs - 75 * 60 * 1000);
       const upperEnd = new Date(now.getTime() - upperDaysAgo * dayMs);
 
       const [upperSession] = await tx
@@ -447,6 +454,7 @@ export async function provisionGuestDemo(): Promise<IssuedAuthBundle> {
             weightKg: spec.weightKg,
             reps: spec.reps,
             rir: spec.rir,
+            jointDiscomfort: spec.jointDiscomfort ?? false,
             estimated1rmKg: calculateGuardedE1rm(spec.weightKg, spec.reps, 'working'),
             completedAt: ts,
           });
@@ -486,9 +494,54 @@ export async function provisionGuestDemo(): Promise<IssuedAuthBundle> {
         upperStart,
       );
 
+      // Additional "My Lifts" progression seeded across the same 8 weeks
+      const preacherWeight = week < 2 ? 15 : week < 5 ? 17.5 : 20;
+      const preacherReps = week === 7 ? [12, 11, 10] : [10 + (week % 2), 10, 9];
+      addExerciseSets(
+        upperSession.id,
+        'EZ-Bar Preacher Curl',
+        preacherReps.map((reps, i) => ({
+          weightKg: preacherWeight,
+          reps,
+          rir: i === 0 ? 2 : 1,
+        })),
+        52,
+        upperStart,
+      );
+
+      const machinePressWeight = 50 + Math.floor(week / 2) * 2.5;
+      const machinePressReps = week === 7 ? [12, 12, 12] : [10, 10, 9];
+      addExerciseSets(
+        upperSession.id,
+        'Machine Chest Press',
+        machinePressReps.map((reps, i) => ({
+          weightKg: machinePressWeight,
+          reps,
+          rir: i === 0 ? 2 : 1,
+        })),
+        58,
+        upperStart,
+      );
+
+      // Single-Arm Cable Triceps Extension: hits repMax on week 7 WITH jointDiscomfort -> JOINT_CAUTION_CUE
+      const tricepWeight = week < 4 ? 10 : 12.5;
+      const tricepReps = week === 7 ? [12, 12, 12] : [10 + (week % 3), 10, 10];
+      addExerciseSets(
+        upperSession.id,
+        'Single-Arm Cable Triceps Extension',
+        tricepReps.map((reps) => ({
+          weightKg: tricepWeight,
+          reps,
+          rir: 1,
+          jointDiscomfort: week === 7,
+        })),
+        64,
+        upperStart,
+      );
+
       // Lower A session 2 days after Upper A
       const lowerDaysAgo = Math.max(1, upperDaysAgo - 2);
-      const lowerStart = new Date(now.getTime() - lowerDaysAgo * dayMs - 55 * 60 * 1000);
+      const lowerStart = new Date(now.getTime() - lowerDaysAgo * dayMs - 65 * 60 * 1000);
       const lowerEnd = new Date(now.getTime() - lowerDaysAgo * dayMs);
 
       const [lowerSession] = await tx
@@ -561,9 +614,158 @@ export async function provisionGuestDemo(): Promise<IssuedAuthBundle> {
         46,
         lowerStart,
       );
+
+      const abCrunchWeight = 35 + Math.floor(week / 2) * 2.5;
+      addExerciseSets(
+        lowerSession.id,
+        'Seated Ab Crunch Machine',
+        [
+          { weightKg: abCrunchWeight, reps: 14, rir: 2 },
+          { weightKg: abCrunchWeight, reps: 13, rir: 1 },
+          { weightKg: abCrunchWeight, reps: 12, rir: 1 },
+        ],
+        54,
+        lowerStart,
+      );
     }
 
     await tx.insert(workoutSets).values(setRows);
+
+    // Pin 12 regular "My Lifts" so Hiring Managers land on a lived-in home screen immediately
+    await tx.insert(userPinnedExercises).values([
+      {
+        userId: demoUser.id,
+        exerciseId: getExId('Barbell Bench Press'),
+        sortOrder: 0,
+        targetSets: 3,
+        repMin: 6,
+        repMax: 8,
+        progressionModel: 'DOUBLE',
+        weightIncrementKg: 2.5,
+        restSeconds: 180,
+      },
+      {
+        userId: demoUser.id,
+        exerciseId: getExId('EZ-Bar Preacher Curl'),
+        sortOrder: 1,
+        targetSets: 3,
+        repMin: 10,
+        repMax: 12,
+        progressionModel: 'DOUBLE',
+        weightIncrementKg: 2.5,
+        restSeconds: 90,
+      },
+      {
+        userId: demoUser.id,
+        exerciseId: getExId('Machine Chest Press'),
+        sortOrder: 2,
+        targetSets: 3,
+        repMin: 8,
+        repMax: 12,
+        progressionModel: 'DOUBLE',
+        weightIncrementKg: 2.5,
+        restSeconds: 120,
+      },
+      {
+        userId: demoUser.id,
+        exerciseId: getExId('Barbell Row'),
+        sortOrder: 3,
+        targetSets: 3,
+        repMin: 8,
+        repMax: 10,
+        progressionModel: 'DOUBLE',
+        weightIncrementKg: 2.5,
+        restSeconds: 150,
+      },
+      {
+        userId: demoUser.id,
+        exerciseId: getExId('Single-Arm Cable Triceps Extension'),
+        sortOrder: 4,
+        targetSets: 3,
+        repMin: 10,
+        repMax: 12,
+        progressionModel: 'DOUBLE',
+        weightIncrementKg: 1.25,
+        restSeconds: 90,
+      },
+      {
+        userId: demoUser.id,
+        exerciseId: getExId('Overhead Press'),
+        sortOrder: 5,
+        targetSets: 3,
+        repMin: 6,
+        repMax: 8,
+        progressionModel: 'DYNAMIC',
+        weightIncrementKg: 2.5,
+        restSeconds: 150,
+      },
+      {
+        userId: demoUser.id,
+        exerciseId: getExId('Lat Pulldown'),
+        sortOrder: 6,
+        targetSets: 3,
+        repMin: 8,
+        repMax: 12,
+        progressionModel: 'DOUBLE',
+        weightIncrementKg: 2.5,
+        restSeconds: 120,
+      },
+      {
+        userId: demoUser.id,
+        exerciseId: getExId('Dumbbell Lateral Raise'),
+        sortOrder: 7,
+        targetSets: 3,
+        repMin: 12,
+        repMax: 15,
+        progressionModel: 'DOUBLE',
+        weightIncrementKg: 1.25,
+        restSeconds: 90,
+      },
+      {
+        userId: demoUser.id,
+        exerciseId: getExId('Barbell Back Squat'),
+        sortOrder: 8,
+        targetSets: 3,
+        repMin: 5,
+        repMax: 8,
+        progressionModel: 'DOUBLE',
+        weightIncrementKg: 2.5,
+        restSeconds: 180,
+      },
+      {
+        userId: demoUser.id,
+        exerciseId: getExId('Romanian Deadlift'),
+        sortOrder: 9,
+        targetSets: 3,
+        repMin: 6,
+        repMax: 10,
+        progressionModel: 'DOUBLE',
+        weightIncrementKg: 2.5,
+        restSeconds: 150,
+      },
+      {
+        userId: demoUser.id,
+        exerciseId: getExId('Lying Leg Curl'),
+        sortOrder: 10,
+        targetSets: 3,
+        repMin: 10,
+        repMax: 12,
+        progressionModel: 'DOUBLE',
+        weightIncrementKg: 2.5,
+        restSeconds: 90,
+      },
+      {
+        userId: demoUser.id,
+        exerciseId: getExId('Seated Ab Crunch Machine'),
+        sortOrder: 11,
+        targetSets: 3,
+        repMin: 12,
+        repMax: 15,
+        progressionModel: 'DOUBLE',
+        weightIncrementKg: 2.5,
+        restSeconds: 60,
+      },
+    ]);
 
     const allDemoExerciseIds = [...exIdByName.values()];
     await recomputeExercisePrs(tx, demoUser.id, allDemoExerciseIds);

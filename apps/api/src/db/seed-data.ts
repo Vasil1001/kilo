@@ -59,6 +59,14 @@ export const GLOBAL_EXERCISES: SeedExercise[] = [
     defaultIncrementKg: 2.5,
     isCompound: true,
   },
+  {
+    name: 'Machine Chest Press',
+    primaryMuscle: 'chest',
+    secondaryMuscles: ['triceps', 'shoulders'],
+    equipment: 'machine',
+    defaultIncrementKg: 2.5,
+    isCompound: true,
+  },
 
   // Back (6)
   {
@@ -319,6 +327,14 @@ export const GLOBAL_EXERCISES: SeedExercise[] = [
     defaultIncrementKg: 2.5,
     isCompound: true,
   },
+  {
+    name: 'Single-Arm Cable Triceps Extension',
+    primaryMuscle: 'triceps',
+    secondaryMuscles: [],
+    equipment: 'cable',
+    defaultIncrementKg: 1.25,
+    isCompound: false,
+  },
 
   // Calves, Traps & Core (5)
   {
@@ -358,6 +374,32 @@ export const GLOBAL_EXERCISES: SeedExercise[] = [
     primaryMuscle: 'core',
     secondaryMuscles: ['forearms'],
     equipment: 'bodyweight',
+    defaultIncrementKg: 1.25,
+    isCompound: false,
+  },
+  {
+    name: 'Seated Ab Crunch Machine',
+    primaryMuscle: 'core',
+    secondaryMuscles: [],
+    equipment: 'machine',
+    defaultIncrementKg: 2.5,
+    isCompound: false,
+  },
+
+  // Forearms (2)
+  {
+    name: 'Cable Wrist Curl (Inside / Flexion)',
+    primaryMuscle: 'forearms',
+    secondaryMuscles: [],
+    equipment: 'cable',
+    defaultIncrementKg: 1.25,
+    isCompound: false,
+  },
+  {
+    name: 'Cable Wrist Curl (Outside / Extension)',
+    primaryMuscle: 'forearms',
+    secondaryMuscles: [],
+    equipment: 'cable',
     defaultIncrementKg: 1.25,
     isCompound: false,
   },

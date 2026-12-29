@@ -60,6 +60,7 @@ export const LastSessionSetSummarySchema = z.object({
 export const LastSessionSummarySchema = z.object({
   sessionId: UuidSchema,
   completedAt: IsoDateTimeSchema,
+  jointDiscomfort: z.boolean(),
   sets: z.array(LastSessionSetSummarySchema),
 });
 

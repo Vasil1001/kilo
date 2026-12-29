@@ -5,7 +5,9 @@ import {
   calculateGuardedE1rm,
   calculateSetVolume,
   type PersonalRecordDto,
+  type QuickLogExerciseBody,
   roundTo,
+  type SessionExerciseSummary,
   type SessionListQuery,
   type UpsertSessionSetsBody,
   type WorkoutSessionDto,
@@ -17,6 +19,7 @@ import {
   desc,
   eq,
   gt,
+  gte,
   inArray,
   isNotNull,
   isNull,
@@ -48,6 +51,7 @@ async function fetchSessionSets(executor: DbExecutor, sessionId: string): Promis
       weightKg: workoutSets.weightKg,
       reps: workoutSets.reps,
       rir: workoutSets.rir,
+      jointDiscomfort: workoutSets.jointDiscomfort,
       estimated1rmKg: workoutSets.estimated1rmKg,
       completedAt: workoutSets.completedAt,
     })
@@ -67,6 +71,7 @@ async function fetchSessionSets(executor: DbExecutor, sessionId: string): Promis
     weightKg: row.weightKg,
     reps: row.reps,
     rir: row.rir,
+    jointDiscomfort: row.jointDiscomfort,
     estimated1rmKg: row.estimated1rmKg,
     completedAt: row.completedAt.toISOString(),
   }));
@@ -209,18 +214,25 @@ export async function listSessions(
 
   const sessionIds = sessionRows.map((s) => s.id);
   const volumeBySession = new Map<string, { totalVolumeKg: number; workingSetsCount: number }>();
+  const summaryBySession = new Map<string, Map<string, SessionExerciseSummary>>();
   const prCountBySession = new Map<string, number>();
 
   if (sessionIds.length > 0) {
     const setRows = await db
       .select({
         sessionId: workoutSets.sessionId,
+        exerciseId: workoutSets.exerciseId,
+        exerciseName: exercises.name,
+        primaryMuscle: exercises.primaryMuscle,
+        setNumber: workoutSets.setNumber,
         setType: workoutSets.setType,
         weightKg: workoutSets.weightKg,
         reps: workoutSets.reps,
       })
       .from(workoutSets)
-      .where(inArray(workoutSets.sessionId, sessionIds));
+      .innerJoin(exercises, eq(workoutSets.exerciseId, exercises.id))
+      .where(inArray(workoutSets.sessionId, sessionIds))
+      .orderBy(asc(workoutSets.completedAt), asc(workoutSets.setNumber));
 
     for (const s of setRows) {
       const entry = volumeBySession.get(s.sessionId) ?? { totalVolumeKg: 0, workingSetsCount: 0 };
@@ -230,6 +242,25 @@ export async function listSessions(
           entry.totalVolumeKg + calculateSetVolume(s.weightKg, s.reps, 'working'),
           2,
         );
+
+        let exMap = summaryBySession.get(s.sessionId);
+        if (!exMap) {
+          exMap = new Map<string, SessionExerciseSummary>();
+          summaryBySession.set(s.sessionId, exMap);
+        }
+        let exSummary = exMap.get(s.exerciseId);
+        if (!exSummary) {
+          exSummary = {
+            exerciseId: s.exerciseId,
+            exerciseName: s.exerciseName,
+            primaryMuscle: s.primaryMuscle,
+            workingSetsCount: 0,
+            sets: [],
+          };
+          exMap.set(s.exerciseId, exSummary);
+        }
+        exSummary.workingSetsCount += 1;
+        exSummary.sets.push({ weightKg: s.weightKg, reps: s.reps });
       }
       volumeBySession.set(s.sessionId, entry);
     }
@@ -251,6 +282,7 @@ export async function listSessions(
 
   const items: WorkoutSessionDto[] = sessionRows.map((s) => {
     const stats = volumeBySession.get(s.id) ?? { totalVolumeKg: 0, workingSetsCount: 0 };
+    const exMap = summaryBySession.get(s.id);
     return {
       id: s.id,
       userId: s.userId,
@@ -263,6 +295,7 @@ export async function listSessions(
       totalVolumeKg: stats.totalVolumeKg,
       workingSetsCount: stats.workingSetsCount,
       prCount: prCountBySession.get(s.id) ?? 0,
+      exercisesSummary: exMap ? [...exMap.values()] : [],
     };
   });
 
@@ -408,6 +441,7 @@ export async function upsertSessionSets(
             weightKg: item.weightKg,
             reps: item.reps,
             rir: item.rir ?? null,
+            jointDiscomfort: item.jointDiscomfort ?? false,
             estimated1rmKg,
             completedAt,
           })
@@ -426,6 +460,7 @@ export async function upsertSessionSets(
             weightKg: item.weightKg,
             reps: item.reps,
             rir: item.rir ?? null,
+            jointDiscomfort: item.jointDiscomfort ?? false,
             estimated1rmKg,
             completedAt,
           })
@@ -589,5 +624,184 @@ export async function deleteSession(
   return {
     deletedSessionId: sessionId,
     recomputedExerciseIds,
+  };
+}
+
+const QUICK_LOG_WINDOW_MS = 4 * 60 * 60 * 1000;
+
+function prSnapshotKey(pr: Pick<PersonalRecordDto, 'recordType' | 'value' | 'weightKg' | 'reps'>) {
+  return `${pr.recordType}:${pr.value}:${pr.weightKg}:${pr.reps}`;
+}
+
+export async function quickLogExerciseSets(
+  userId: string,
+  input: QuickLogExerciseBody,
+): Promise<CompleteSessionResponse> {
+  const { targetSessionId, newPersonalRecords } = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('quick_log'), hashtext(${userId}))`);
+
+    const [exercise] = await tx
+      .select({ id: exercises.id, name: exercises.name })
+      .from(exercises)
+      .where(
+        and(
+          eq(exercises.id, input.exerciseId),
+          or(isNull(exercises.userId), eq(exercises.userId, userId)),
+        ),
+      )
+      .limit(1);
+
+    if (!exercise) {
+      throw new BadRequestError(
+        'One or more exerciseId values do not exist or are not accessible',
+        'INVALID_EXERCISE_REFERENCE',
+      );
+    }
+
+    const now = new Date();
+    let sessionRecord:
+      | {
+          id: string;
+          name: string;
+          routineId: string | null;
+          isDeload: boolean;
+        }
+      | undefined;
+
+    if (input.sessionId) {
+      const [explicitSession] = await tx
+        .select({
+          id: workoutSessions.id,
+          name: workoutSessions.name,
+          routineId: workoutSessions.routineId,
+          isDeload: workoutSessions.isDeload,
+        })
+        .from(workoutSessions)
+        .where(and(eq(workoutSessions.id, input.sessionId), eq(workoutSessions.userId, userId)))
+        .limit(1);
+
+      if (!explicitSession) {
+        throw new NotFoundError('Workout session not found', 'SESSION_NOT_FOUND');
+      }
+      sessionRecord = explicitSession;
+    } else {
+      const windowStart = new Date(now.getTime() - QUICK_LOG_WINDOW_MS);
+      const [recentSession] = await tx
+        .select({
+          id: workoutSessions.id,
+          name: workoutSessions.name,
+          routineId: workoutSessions.routineId,
+          isDeload: workoutSessions.isDeload,
+        })
+        .from(workoutSessions)
+        .where(
+          and(
+            eq(workoutSessions.userId, userId),
+            isNull(workoutSessions.routineId),
+            eq(workoutSessions.isDeload, false),
+            isNotNull(workoutSessions.completedAt),
+            gte(workoutSessions.completedAt, windowStart),
+          ),
+        )
+        .orderBy(desc(workoutSessions.completedAt), desc(workoutSessions.id))
+        .limit(1);
+
+      if (recentSession) {
+        sessionRecord = recentSession;
+      } else {
+        const [created] = await tx
+          .insert(workoutSessions)
+          .values({
+            userId,
+            routineId: null,
+            name: exercise.name,
+            startedAt: now,
+            completedAt: now,
+            isDeload: false,
+            notes: null,
+          })
+          .returning({
+            id: workoutSessions.id,
+            name: workoutSessions.name,
+            routineId: workoutSessions.routineId,
+            isDeload: workoutSessions.isDeload,
+          });
+
+        if (!created) {
+          throw new Error('Failed to create quick-log workout session');
+        }
+        sessionRecord = created;
+      }
+    }
+
+    const sessionId = sessionRecord.id;
+    const preUpdatePrs = (await fetchSessionPrs(tx, sessionId)).filter(
+      (pr) => pr.exerciseId === input.exerciseId,
+    );
+    const preUpdateKeys = new Set(preUpdatePrs.map(prSnapshotKey));
+
+    await tx
+      .delete(workoutSets)
+      .where(
+        and(eq(workoutSets.sessionId, sessionId), eq(workoutSets.exerciseId, input.exerciseId)),
+      );
+
+    await tx.insert(workoutSets).values(
+      input.sets.map((s) => ({
+        sessionId,
+        userId,
+        exerciseId: input.exerciseId,
+        setNumber: s.setNumber,
+        setType: s.setType,
+        weightKg: s.weightKg,
+        reps: s.reps,
+        rir: s.rir ?? null,
+        jointDiscomfort: s.jointDiscomfort ?? false,
+        estimated1rmKg: calculateGuardedE1rm(s.weightKg, s.reps, s.setType),
+        completedAt: now,
+      })),
+    );
+
+    const distinctExerciseRows = await tx
+      .selectDistinct({ exerciseId: workoutSets.exerciseId })
+      .from(workoutSets)
+      .where(eq(workoutSets.sessionId, sessionId));
+
+    const shouldRenameToQuickWorkout =
+      sessionRecord.routineId === null &&
+      distinctExerciseRows.length >= 2 &&
+      sessionRecord.name !== 'Quick Workout';
+
+    await tx
+      .update(workoutSessions)
+      .set({
+        completedAt: now,
+        ...(shouldRenameToQuickWorkout ? { name: 'Quick Workout' } : {}),
+      })
+      .where(eq(workoutSessions.id, sessionId));
+
+    await recomputeExercisePrs(tx, userId, [input.exerciseId]);
+
+    const postUpdatePrs = (await fetchSessionPrs(tx, sessionId)).filter(
+      (pr) => pr.exerciseId === input.exerciseId,
+    );
+    const freshlyAwarded = sessionRecord.isDeload
+      ? []
+      : postUpdatePrs.filter((pr) => !preUpdateKeys.has(prSnapshotKey(pr)));
+
+    return {
+      targetSessionId: sessionId,
+      newPersonalRecords: freshlyAwarded,
+    };
+  });
+
+  const sessionDto = await getSessionById(userId, targetSessionId);
+  const sets = sessionDto.sets ?? [];
+
+  return {
+    session: sessionDto,
+    sets,
+    newPersonalRecords,
+    totalVolumeKg: sessionDto.totalVolumeKg,
   };
 }

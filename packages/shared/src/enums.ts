@@ -63,6 +63,11 @@ export const PROGRESSION_ACTIONS = [
 export type ProgressionAction = (typeof PROGRESSION_ACTIONS)[number];
 export const ProgressionActionSchema = z.enum(PROGRESSION_ACTIONS);
 
-export const PROGRESSION_CUES = ['PLATEAU_CUE', 'DELOAD_CUE', 'STEP_BACK_CUE'] as const;
+export const PROGRESSION_CUES = [
+  'PLATEAU_CUE',
+  'DELOAD_CUE',
+  'STEP_BACK_CUE',
+  'JOINT_CAUTION_CUE',
+] as const;
 export type ProgressionCue = (typeof PROGRESSION_CUES)[number];
 export const ProgressionCueSchema = z.enum(PROGRESSION_CUES);

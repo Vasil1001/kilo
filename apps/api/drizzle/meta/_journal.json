@@ -8,6 +8,13 @@
       "when": 1797038858941,
       "tag": "0000_opposite_hercules",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797440682293,
+      "tag": "0001_lame_albert_cleary",
+      "breakpoints": true
     }
   ]
 }

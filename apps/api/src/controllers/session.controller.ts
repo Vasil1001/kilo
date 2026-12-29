@@ -1,6 +1,7 @@
 import type {
   CompleteSessionBody,
   CreateSessionBody,
+  QuickLogExerciseBody,
   SessionListQuery,
   UpsertSessionSetsBody,
 } from '@kilo/shared';
@@ -17,6 +18,7 @@ import {
   deleteSession,
   getSessionById,
   listSessions,
+  quickLogExerciseSets,
   upsertSessionSets,
 } from '../services/session.service.js';
 import { sendData } from '../utils/http.js';
@@ -67,4 +69,11 @@ export async function deleteSessionHandler(req: Request, res: Response): Promise
   const { id } = getValidatedParams<{ id: string }>(res);
   const result = await deleteSession(userId, id);
   sendData(res, result);
+}
+
+export async function postQuickLogExercise(req: Request, res: Response): Promise<void> {
+  const { userId } = getAuthContext(req);
+  const body = getValidatedBody<QuickLogExerciseBody>(res);
+  const result = await quickLogExerciseSets(userId, body);
+  sendData(res, result, 200);
 }

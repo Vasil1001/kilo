@@ -18,10 +18,12 @@ function makeSession(
   id: string,
   daysAgo: number,
   sets: Array<{ weightKg: number; reps: number; rir?: number | null }>,
+  jointDiscomfort = false,
 ): ProgressionSessionRecord {
   return {
     sessionId: id,
     completedAt: new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000),
+    jointDiscomfort,
     workingSets: sets.map((s, idx) => ({
       setNumber: idx + 1,
       weightKg: s.weightKg,
@@ -207,5 +209,129 @@ describe('progression.service', () => {
         continuousTrainingWeeksWithoutDeload: 5,
       }).suggested,
     ).toBe(true);
+  });
+
+  it('DOUBLE: blocks INCREASE_WEIGHT and attaches JOINT_CAUTION_CUE when latest session flags jointDiscomfort', () => {
+    const sessions = [
+      makeSession(
+        's1',
+        2,
+        [
+          { weightKg: 80, reps: 8, rir: 2 },
+          { weightKg: 80, reps: 8, rir: 1 },
+          { weightKg: 80, reps: 8, rir: 1 },
+        ],
+        true,
+      ),
+    ];
+
+    const target = evaluateExerciseProgression(baseDoubleConfig, sessions);
+    expect(target.action).toBe('HOLD');
+    expect(target.cues).toContain('JOINT_CAUTION_CUE');
+    expect(target.setTargets.every((s) => s.weightKg === 80 && s.reps === 8)).toBe(true);
+  });
+
+  it('DOUBLE: allows safe rep nudges while holding weight when jointDiscomfort is flagged', () => {
+    const sessions = [
+      makeSession(
+        's1',
+        2,
+        [
+          { weightKg: 80, reps: 8, rir: 1 },
+          { weightKg: 80, reps: 7, rir: 1 },
+          { weightKg: 80, reps: 6, rir: 1 },
+        ],
+        true,
+      ),
+    ];
+
+    const target = evaluateExerciseProgression(baseDoubleConfig, sessions);
+    expect(target.action).toBe('INCREASE_REPS');
+    expect(target.cues).toContain('JOINT_CAUTION_CUE');
+    expect(target.setTargets.every((s) => s.weightKg === 80)).toBe(true);
+  });
+
+  it('DYNAMIC: blocks per-set weight bumps when latest session flags jointDiscomfort', () => {
+    const dynamicConfig: RoutineProgressionConfig = {
+      ...baseDoubleConfig,
+      progressionModel: 'DYNAMIC',
+    };
+    const sessions = [
+      makeSession(
+        's1',
+        2,
+        [
+          { weightKg: 50, reps: 8, rir: 2 },
+          { weightKg: 50, reps: 7, rir: 1 },
+          { weightKg: 50, reps: 6, rir: 1 },
+        ],
+        true,
+      ),
+    ];
+
+    const target = evaluateExerciseProgression(dynamicConfig, sessions);
+    expect(target.action).toBe('INCREASE_REPS');
+    expect(target.cues).toContain('JOINT_CAUTION_CUE');
+    expect(target.setTargets[0]).toEqual({
+      setNumber: 1,
+      weightKg: 50,
+      reps: 8,
+      action: 'HOLD',
+    });
+  });
+
+  it('allows weight bump again once latest session clears jointDiscomfort', () => {
+    const sessions = [
+      makeSession(
+        's2',
+        2,
+        [
+          { weightKg: 80, reps: 8, rir: 2 },
+          { weightKg: 80, reps: 8, rir: 1 },
+          { weightKg: 80, reps: 8, rir: 1 },
+        ],
+        false,
+      ),
+      makeSession(
+        's1',
+        6,
+        [
+          { weightKg: 80, reps: 8, rir: 1 },
+          { weightKg: 80, reps: 8, rir: 1 },
+          { weightKg: 80, reps: 8, rir: 1 },
+        ],
+        true,
+      ),
+    ];
+
+    const target = evaluateExerciseProgression(baseDoubleConfig, sessions);
+    expect(target.action).toBe('INCREASE_WEIGHT');
+    expect(target.cues).not.toContain('JOINT_CAUTION_CUE');
+    expect(target.setTargets.every((s) => s.weightKg === 82.5)).toBe(true);
+  });
+
+  it('retains STEP_BACK alongside JOINT_CAUTION_CUE on 2-session failure with jointDiscomfort', () => {
+    const sessions = [
+      makeSession(
+        's2',
+        2,
+        [
+          { weightKg: 82.5, reps: 4, rir: 0 },
+          { weightKg: 82.5, reps: 4, rir: 0 },
+          { weightKg: 82.5, reps: 4, rir: 0 },
+        ],
+        true,
+      ),
+      makeSession('s1', 5, [
+        { weightKg: 82.5, reps: 5, rir: 0 },
+        { weightKg: 82.5, reps: 4, rir: 0 },
+        { weightKg: 82.5, reps: 4, rir: 0 },
+      ]),
+    ];
+
+    const target = evaluateExerciseProgression(baseDoubleConfig, sessions);
+    expect(target.action).toBe('STEP_BACK');
+    expect(target.cues).toContain('STEP_BACK_CUE');
+    expect(target.cues).toContain('JOINT_CAUTION_CUE');
   });
 });

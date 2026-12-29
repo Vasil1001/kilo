@@ -24,6 +24,9 @@ describe('System health and OpenAPI docs', () => {
     expect(res.status).toBe(200);
     expect(res.body.openapi).toBe('3.1.0');
     expect(res.body.paths['/api/v1/auth/demo']).toBeDefined();
+    expect(res.body.paths['/api/v1/my-lifts']).toBeDefined();
+    expect(res.body.paths['/api/v1/my-lifts/reorder']).toBeDefined();
+    expect(res.body.paths['/api/v1/exercises/{id}']).toBeDefined();
     expect(res.body.paths['/api/v1/sessions/{id}/complete']).toBeDefined();
     expect(res.body.paths['/api/v1/analytics/summary']).toBeDefined();
   });

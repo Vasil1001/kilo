@@ -138,7 +138,33 @@ describe('Auth & 1-Click Guest Demo integration', () => {
     createdUserIds.push(demoUser.id);
 
     expect(demoUser.isDemo).toBe(true);
+    expect(demoUser.hasCompletedOnboarding).toBe(true);
     expect(demoUser.email).toMatch(/^demo_.*@demo\.kilo\.local$/);
+
+    // Verify pre-pinned My Lifts for instant lived-in demo landing
+    const myLiftsRes = await request(app)
+      .get('/api/v1/my-lifts')
+      .set('Authorization', `Bearer ${accessToken}`);
+    expect(myLiftsRes.status).toBe(200);
+    expect(myLiftsRes.body.data).toHaveLength(12);
+    expect(
+      myLiftsRes.body.data.every((lift: { lastSession: unknown }) => lift.lastSession !== null),
+    ).toBe(true);
+    expect(
+      myLiftsRes.body.data.some(
+        (lift: { nextTarget: { action: string } }) => lift.nextTarget.action === 'INCREASE_WEIGHT',
+      ),
+    ).toBe(true);
+    expect(
+      myLiftsRes.body.data.some((lift: { nextTarget: { cues: string[] } }) =>
+        lift.nextTarget.cues.includes('PLATEAU_CUE'),
+      ),
+    ).toBe(true);
+    expect(
+      myLiftsRes.body.data.some((lift: { nextTarget: { cues: string[] } }) =>
+        lift.nextTarget.cues.includes('JOINT_CAUTION_CUE'),
+      ),
+    ).toBe(true);
 
     // Expired demo user was opportunistically deleted
     if (expiredUser) {

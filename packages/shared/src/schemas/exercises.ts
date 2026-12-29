@@ -1,6 +1,12 @@
 import { z } from 'zod';
-import { EquipmentSchema, MuscleGroupSchema, SetTypeSchema } from '../enums.js';
+import {
+  EquipmentSchema,
+  MuscleGroupSchema,
+  ProgressionModelSchema,
+  SetTypeSchema,
+} from '../enums.js';
 import { IsoDateTimeSchema, UuidSchema } from './common.js';
+import { LastSessionSummarySchema, ProgressionTargetSchema } from './routines.js';
 
 export const ExerciseIdParamsSchema = z.object({
   id: UuidSchema,
@@ -45,6 +51,7 @@ export const ExerciseHistorySetSchema = z.object({
   weightKg: z.number().nonnegative(),
   reps: z.number().int().positive(),
   rir: z.number().int().min(0).max(10).nullable(),
+  jointDiscomfort: z.boolean(),
   estimated1rmKg: z.number().nullable(),
   completedAt: IsoDateTimeSchema,
 });
@@ -54,10 +61,29 @@ export const ExerciseHistorySessionSchema = z.object({
   sessionName: z.string(),
   completedAt: IsoDateTimeSchema,
   isDeload: z.boolean(),
+  jointDiscomfort: z.boolean(),
   topWeightKg: z.number().nonnegative(),
   bestE1rmKg: z.number().nullable(),
   totalVolumeKg: z.number().nonnegative(),
   sets: z.array(ExerciseHistorySetSchema),
+});
+
+export const ExercisePrescriptionSchema = z.object({
+  targetSets: z.number().int().positive(),
+  repMin: z.number().int().positive(),
+  repMax: z.number().int().positive(),
+  progressionModel: ProgressionModelSchema,
+  weightIncrementKg: z.number().positive(),
+  restSeconds: z.number().int().positive(),
+});
+
+export const ExerciseOverviewResponseSchema = z.object({
+  exercise: ExerciseSchema,
+  isPinned: z.boolean(),
+  prescription: ExercisePrescriptionSchema,
+  lastSession: LastSessionSummarySchema.nullable(),
+  nextTarget: ProgressionTargetSchema,
+  alternatives: z.array(ExerciseSchema),
 });
 
 export type ExerciseQuery = z.infer<typeof ExerciseQuerySchema>;
@@ -65,3 +91,5 @@ export type CreateExerciseBody = z.infer<typeof CreateExerciseBodySchema>;
 export type ExerciseDto = z.infer<typeof ExerciseSchema>;
 export type ExerciseHistoryQuery = z.infer<typeof ExerciseHistoryQuerySchema>;
 export type ExerciseHistorySession = z.infer<typeof ExerciseHistorySessionSchema>;
+export type ExercisePrescription = z.infer<typeof ExercisePrescriptionSchema>;
+export type ExerciseOverviewResponse = z.infer<typeof ExerciseOverviewResponseSchema>;

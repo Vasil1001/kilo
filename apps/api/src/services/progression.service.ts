@@ -11,6 +11,29 @@ import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 import type { DbExecutor } from '../db/index.js';
 import { workoutSessions, workoutSets } from '../db/schema.js';
 
+export interface DefaultExercisePrescription {
+  targetSets: number;
+  repMin: number;
+  repMax: number;
+  progressionModel: ProgressionModel;
+  weightIncrementKg: number;
+  restSeconds: number;
+}
+
+export function defaultPrescriptionForExercise(exercise: {
+  isCompound: boolean;
+  defaultIncrementKg: number;
+}): DefaultExercisePrescription {
+  return {
+    targetSets: 3,
+    repMin: exercise.isCompound ? 6 : 10,
+    repMax: exercise.isCompound ? 8 : 12,
+    progressionModel: 'DOUBLE',
+    weightIncrementKg: exercise.defaultIncrementKg,
+    restSeconds: exercise.isCompound ? 150 : 90,
+  };
+}
+
 export interface RoutineProgressionConfig {
   targetSets: number;
   repMin: number;
@@ -29,6 +52,7 @@ export interface ProgressionSessionSet {
 export interface ProgressionSessionRecord {
   sessionId: string;
   completedAt: Date;
+  jointDiscomfort?: boolean;
   workingSets: ProgressionSessionSet[];
 }
 
@@ -114,6 +138,11 @@ export function evaluateExerciseProgression(
   const m1 = metrics[1];
   const m2 = metrics[2];
   const cues: ProgressionCue[] = [];
+  const latestHasJointDiscomfort = Boolean(latest.jointDiscomfort);
+
+  if (latestHasJointDiscomfort) {
+    cues.push('JOINT_CAUTION_CUE');
+  }
 
   // 3-session plateau detection at equal/greater load
   if (m0 && m1 && m2) {
@@ -191,7 +220,9 @@ export function evaluateExerciseProgression(
     return {
       action: 'HOLD',
       cues,
-      reason: 'Single-session dip detected. Holding working weight steady before adjusting load.',
+      reason: latestHasJointDiscomfort
+        ? 'Single-session dip with joint discomfort flagged. Hold weight steady and prioritize comfortable reps.'
+        : 'Single-session dip detected. Holding working weight steady before adjusting load.',
       setTargets,
     };
   }
@@ -205,6 +236,14 @@ export function evaluateExerciseProgression(
       const prevRir = prevSet ? prevSet.rir : null;
 
       if (prevReps >= config.repMax && (prevRir === null || prevRir >= 1)) {
+        if (latestHasJointDiscomfort) {
+          return {
+            setNumber: idx + 1,
+            weightKg: prevWeight,
+            reps: config.repMax,
+            action: 'HOLD',
+          };
+        }
         return {
           setNumber: idx + 1,
           weightKg: roundTo(prevWeight + config.weightIncrementKg, 2),
@@ -238,11 +277,15 @@ export function evaluateExerciseProgression(
         ? 'INCREASE_REPS'
         : 'HOLD';
 
-    const reason = hasWeightBump
-      ? `Dynamic progression: sets hitting ${config.repMax} reps (RIR >= 1) bump by +${config.weightIncrementKg} kg.`
-      : hasRepNudge
-        ? `Dynamic progression: holding load and nudging remaining sets toward ${config.repMax} reps.`
-        : 'Holding current load until RIR >= 1 at top of rep range.';
+    const reason = latestHasJointDiscomfort
+      ? hasRepNudge
+        ? `Joint discomfort flagged last session. Hold load steady and add controlled reps toward ${config.repMax} before increasing weight.`
+        : `Joint discomfort flagged last session. Hold current load at ${config.repMax} controlled reps before increasing weight.`
+      : hasWeightBump
+        ? `Dynamic progression: sets hitting ${config.repMax} reps (RIR >= 1) bump by +${config.weightIncrementKg} kg.`
+        : hasRepNudge
+          ? `Dynamic progression: holding load and nudging remaining sets toward ${config.repMax} reps.`
+          : 'Holding current load until RIR >= 1 at top of rep range.';
 
     return {
       action: overallAction,
@@ -255,6 +298,7 @@ export function evaluateExerciseProgression(
   // Basic Double Progression (DOUBLE): all prescribed sets must hit repMax with rir >= 1 (if logged)
   const prescribedSets = latestSets.slice(0, config.targetSets);
   const allPrescribedHitMax =
+    !latestHasJointDiscomfort &&
     prescribedSets.length >= config.targetSets &&
     prescribedSets.every((s) => s.reps >= config.repMax && (s.rir === null || s.rir >= 1));
 
@@ -296,6 +340,7 @@ export function evaluateExerciseProgression(
 
   const anyNudge = setTargets.some((t) => t.action === 'INCREASE_REPS');
   const blockedByRir =
+    !latestHasJointDiscomfort &&
     prescribedSets.length >= config.targetSets &&
     prescribedSets.every((s) => s.reps >= config.repMax) &&
     !anyNudge;
@@ -303,9 +348,13 @@ export function evaluateExerciseProgression(
   return {
     action: anyNudge ? 'INCREASE_REPS' : 'HOLD',
     cues,
-    reason: blockedByRir
-      ? `All sets hit ${config.repMax} reps, but logged RIR is 0. Hold ${baseTopWeight} kg until RIR >= 1.`
-      : `Hold ${baseTopWeight} kg and aim for +1 rep on lagging sets toward ${config.repMax}.`,
+    reason: latestHasJointDiscomfort
+      ? anyNudge
+        ? `Joint discomfort flagged last session. Hold ${baseTopWeight} kg and add controlled reps toward ${config.repMax} before increasing weight.`
+        : `Joint discomfort flagged last session. Hold ${baseTopWeight} kg at ${config.repMax} controlled reps before increasing weight.`
+      : blockedByRir
+        ? `All sets hit ${config.repMax} reps, but logged RIR is 0. Hold ${baseTopWeight} kg until RIR >= 1.`
+        : `Hold ${baseTopWeight} kg and aim for +1 rep on lagging sets toward ${config.repMax}.`,
     setTargets,
   };
 }
@@ -354,6 +403,7 @@ export async function getRecentNonDeloadSessionsByExercise(
       weightKg: workoutSets.weightKg,
       reps: workoutSets.reps,
       rir: workoutSets.rir,
+      jointDiscomfort: workoutSets.jointDiscomfort,
     })
     .from(workoutSets)
     .innerJoin(workoutSessions, eq(workoutSets.sessionId, workoutSessions.id))
@@ -384,9 +434,14 @@ export async function getRecentNonDeloadSessionsByExercise(
       sessionRecord = {
         sessionId: row.sessionId,
         completedAt: row.sessionCompletedAt,
+        jointDiscomfort: false,
         workingSets: [],
       };
       exerciseSessions.push(sessionRecord);
+    }
+
+    if (row.jointDiscomfort) {
+      sessionRecord.jointDiscomfort = true;
     }
 
     sessionRecord.workingSets.push({

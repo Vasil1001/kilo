@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { RegisterBody, UnitPref, UserResponse } from '@kilo/shared';
+import type { RegisterBody, UpdateMeBody, UserResponse } from '@kilo/shared';
 import argon2 from 'argon2';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { jwtVerify, SignJWT } from 'jose';
@@ -34,6 +34,7 @@ export function mapUserRow(row: typeof users.$inferSelect): UserResponse {
     id: row.id,
     email: row.email,
     unitPref: row.unitPref,
+    hasCompletedOnboarding: row.hasCompletedOnboarding,
     isDemo: row.isDemo,
     demoExpiresAt: row.demoExpiresAt ? row.demoExpiresAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
@@ -281,15 +282,23 @@ export async function getUserProfile(userId: string): Promise<UserResponse> {
   return mapUserRow(userRow);
 }
 
-export async function updateUserUnitPref(
+export async function updateUserProfile(
   userId: string,
-  unitPref: UnitPref,
+  input: UpdateMeBody,
 ): Promise<UserResponse> {
-  const [updated] = await db
-    .update(users)
-    .set({ unitPref })
-    .where(eq(users.id, userId))
-    .returning();
+  const updates: Partial<{
+    unitPref: UserResponse['unitPref'];
+    hasCompletedOnboarding: boolean;
+  }> = {};
+
+  if (input.unitPref !== undefined) {
+    updates.unitPref = input.unitPref;
+  }
+  if (input.hasCompletedOnboarding !== undefined) {
+    updates.hasCompletedOnboarding = input.hasCompletedOnboarding;
+  }
+
+  const [updated] = await db.update(users).set(updates).where(eq(users.id, userId)).returning();
 
   if (!updated) {
     throw new NotFoundError('User not found', 'USER_NOT_FOUND');

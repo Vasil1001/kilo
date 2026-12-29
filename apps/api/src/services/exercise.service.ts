@@ -2,13 +2,19 @@ import {
   type CreateExerciseBody,
   type ExerciseDto,
   type ExerciseHistorySession,
+  type ExerciseOverviewResponse,
   type ExerciseQuery,
   roundTo,
 } from '@kilo/shared';
-import { and, asc, desc, eq, ilike, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
-import { exercises, workoutSessions, workoutSets } from '../db/schema.js';
+import { exercises, userPinnedExercises, workoutSessions, workoutSets } from '../db/schema.js';
 import { ConflictError, NotFoundError } from '../errors/app-error.js';
+import {
+  defaultPrescriptionForExercise,
+  evaluateExerciseProgression,
+  getRecentNonDeloadSessionsByExercise,
+} from './progression.service.js';
 
 function mapExerciseRow(row: typeof exercises.$inferSelect): ExerciseDto {
   return {
@@ -125,6 +131,7 @@ export async function getExerciseHistory(
       weightKg: workoutSets.weightKg,
       reps: workoutSets.reps,
       rir: workoutSets.rir,
+      jointDiscomfort: workoutSets.jointDiscomfort,
       estimated1rmKg: workoutSets.estimated1rmKg,
       setCompletedAt: workoutSets.completedAt,
     })
@@ -153,6 +160,7 @@ export async function getExerciseHistory(
         sessionName: row.sessionName,
         completedAt: row.sessionCompletedAt.toISOString(),
         isDeload: row.isDeload,
+        jointDiscomfort: false,
         topWeightKg: 0,
         bestE1rmKg: null,
         totalVolumeKg: 0,
@@ -168,9 +176,14 @@ export async function getExerciseHistory(
       weightKg: row.weightKg,
       reps: row.reps,
       rir: row.rir,
+      jointDiscomfort: row.jointDiscomfort,
       estimated1rmKg: row.estimated1rmKg,
       completedAt: row.setCompletedAt.toISOString(),
     });
+
+    if (row.jointDiscomfort) {
+      entry.jointDiscomfort = true;
+    }
 
     if (row.setType === 'working') {
       if (row.weightKg > entry.topWeightKg) {
@@ -187,4 +200,92 @@ export async function getExerciseHistory(
   }
 
   return [...sessionsMap.values()];
+}
+
+export async function getExerciseOverview(
+  userId: string,
+  exerciseId: string,
+): Promise<ExerciseOverviewResponse> {
+  const [exerciseRow] = await db
+    .select()
+    .from(exercises)
+    .where(
+      and(eq(exercises.id, exerciseId), or(isNull(exercises.userId), eq(exercises.userId, userId))),
+    )
+    .limit(1);
+
+  if (!exerciseRow) {
+    throw new NotFoundError('Exercise not found', 'EXERCISE_NOT_FOUND');
+  }
+
+  const [pinnedRow] = await db
+    .select()
+    .from(userPinnedExercises)
+    .where(
+      and(eq(userPinnedExercises.userId, userId), eq(userPinnedExercises.exerciseId, exerciseId)),
+    )
+    .limit(1);
+
+  const prescription = pinnedRow
+    ? {
+        targetSets: pinnedRow.targetSets,
+        repMin: pinnedRow.repMin,
+        repMax: pinnedRow.repMax,
+        progressionModel: pinnedRow.progressionModel,
+        weightIncrementKg: pinnedRow.weightIncrementKg,
+        restSeconds: pinnedRow.restSeconds,
+      }
+    : defaultPrescriptionForExercise(exerciseRow);
+
+  const recentByExercise = await getRecentNonDeloadSessionsByExercise(db, userId, [exerciseId]);
+  const recentSessions = recentByExercise.get(exerciseId) ?? [];
+  const latest = recentSessions[0];
+
+  const nextTarget = evaluateExerciseProgression(
+    {
+      targetSets: prescription.targetSets,
+      repMin: prescription.repMin,
+      repMax: prescription.repMax,
+      progressionModel: prescription.progressionModel,
+      weightIncrementKg: prescription.weightIncrementKg,
+    },
+    recentSessions,
+  );
+
+  const alternativeRows = await db
+    .select()
+    .from(exercises)
+    .where(
+      and(
+        eq(exercises.primaryMuscle, exerciseRow.primaryMuscle),
+        ne(exercises.id, exerciseId),
+        or(isNull(exercises.userId), eq(exercises.userId, userId)),
+      ),
+    )
+    .orderBy(asc(exercises.name))
+    .limit(12);
+
+  return {
+    exercise: mapExerciseRow(exerciseRow),
+    isPinned: Boolean(pinnedRow),
+    prescription,
+    lastSession: latest
+      ? {
+          sessionId: latest.sessionId,
+          completedAt: latest.completedAt.toISOString(),
+          jointDiscomfort: Boolean(latest.jointDiscomfort),
+          sets: latest.workingSets
+            .slice()
+            .sort((a, b) => a.setNumber - b.setNumber)
+            .map((s) => ({
+              setNumber: s.setNumber,
+              weightKg: s.weightKg,
+              reps: s.reps,
+              rir: s.rir,
+            })),
+        }
+      : null,
+    nextTarget,
+    alternatives: alternativeRows.map(mapExerciseRow),
+  };
 }
