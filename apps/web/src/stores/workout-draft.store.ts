@@ -1,48 +1,25 @@
 import {
-  type Equipment,
   type ExerciseDto,
-  type LastSessionSummary,
-  type MuscleGroup,
-  type ProgressionTarget,
+  type ExerciseOverviewResponse,
   type RoutineDetail,
   roundTo,
   type SetType,
 } from '@kilo/shared';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import {
+  type ActiveFieldRef,
+  buildBlankDraftExercise,
+  buildDraftExerciseFromOverview,
+  buildDraftExerciseFromRoutineItem,
+  type DraftExercise,
+  type DraftSet,
+  type DraftSyncStatus,
+  makeUuid,
+  renumberSets,
+} from './workout-draft.helpers';
 
-export interface DraftSet {
-  id: string;
-  setNumber: number;
-  setType: SetType;
-  weightKg: number | null;
-  reps: number | null;
-  rir: number | null;
-  completed: boolean;
-  completedAt: string | null;
-}
-
-export interface DraftExercise {
-  exerciseId: string;
-  exerciseName: string;
-  primaryMuscle: MuscleGroup;
-  equipment: Equipment;
-  weightIncrementKg: number;
-  restSeconds: number;
-  repMin: number;
-  repMax: number;
-  lastSession: LastSessionSummary | null;
-  nextTarget: ProgressionTarget | null;
-  sets: DraftSet[];
-}
-
-export interface ActiveFieldRef {
-  exerciseId: string;
-  setId: string;
-  field: 'weight' | 'reps';
-}
-
-export type DraftSyncStatus = 'idle' | 'syncing' | 'synced' | 'offline';
+export type { ActiveFieldRef, DraftExercise, DraftSet, DraftSyncStatus };
 
 interface WorkoutDraftState {
   sessionId: string | null;
@@ -60,7 +37,12 @@ interface WorkoutDraftState {
   startFromRoutine: (sessionId: string, routine: RoutineDetail) => void;
   startQuickWorkout: (sessionId: string, name?: string) => void;
   addExercise: (exercise: ExerciseDto) => void;
+  addExerciseWithOverview: (overview: ExerciseOverviewResponse) => void;
   removeExercise: (exerciseId: string) => void;
+  moveExercise: (fromIndex: number, toIndex: number) => void;
+  swapExercise: (oldExerciseId: string, overview: ExerciseOverviewResponse) => void;
+  toggleExerciseJointDiscomfort: (exerciseId: string) => void;
+  applySameAsLast: (exerciseId: string) => void;
   addSet: (exerciseId: string) => void;
   removeSet: (exerciseId: string, setId: string) => void;
   toggleSetType: (exerciseId: string, setId: string) => void;
@@ -79,26 +61,6 @@ interface WorkoutDraftState {
   clearRestTimer: () => void;
   setSyncStatus: (status: DraftSyncStatus) => void;
   clearDraft: () => void;
-}
-
-function makeUuid(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
-function renumberSets(sets: DraftSet[]): DraftSet[] {
-  let workingNum = 0;
-  let warmupNum = 0;
-  return sets.map((s) => {
-    if (s.setType === 'warmup') {
-      warmupNum += 1;
-      return { ...s, setNumber: warmupNum };
-    }
-    workingNum += 1;
-    return { ...s, setNumber: workingNum };
-  });
 }
 
 const initialDraftData = {
@@ -121,41 +83,7 @@ export const useWorkoutDraftStore = create<WorkoutDraftState>()(
       ...initialDraftData,
 
       startFromRoutine: (sessionId, routine) => {
-        const exercises: DraftExercise[] = routine.exercises.map((item) => {
-          const targets = item.nextTarget.setTargets;
-          const sets: DraftSet[] = Array.from({ length: item.targetSets }, (_, idx) => {
-            const target = targets[idx] ?? targets[targets.length - 1];
-            const lastSet = item.lastSession?.sets[idx] ?? item.lastSession?.sets[0];
-            const suggestedWeight =
-              target && target.weightKg > 0 ? target.weightKg : (lastSet?.weightKg ?? null);
-            const suggestedReps = target ? target.reps : item.repMin;
-            return {
-              id: makeUuid(),
-              setNumber: idx + 1,
-              setType: 'working',
-              weightKg: suggestedWeight,
-              reps: suggestedReps,
-              rir: null,
-              completed: false,
-              completedAt: null,
-            };
-          });
-
-          return {
-            exerciseId: item.exerciseId,
-            exerciseName: item.exerciseName,
-            primaryMuscle: item.primaryMuscle,
-            equipment: item.equipment,
-            weightIncrementKg: item.weightIncrementKg,
-            restSeconds: item.restSeconds,
-            repMin: item.repMin,
-            repMax: item.repMax,
-            lastSession: item.lastSession,
-            nextTarget: item.nextTarget,
-            sets,
-          };
-        });
-
+        const exercises = routine.exercises.map(buildDraftExerciseFromRoutineItem);
         set({
           sessionId,
           routineId: routine.id,
@@ -182,34 +110,14 @@ export const useWorkoutDraftStore = create<WorkoutDraftState>()(
 
       addExercise: (exercise) => {
         const current = get().exercises;
-        if (current.some((ex) => ex.exerciseId === exercise.id)) {
-          return;
-        }
-        const newExercise: DraftExercise = {
-          exerciseId: exercise.id,
-          exerciseName: exercise.name,
-          primaryMuscle: exercise.primaryMuscle,
-          equipment: exercise.equipment,
-          weightIncrementKg: exercise.defaultIncrementKg,
-          restSeconds: exercise.isCompound ? 150 : 90,
-          repMin: 8,
-          repMax: 12,
-          lastSession: null,
-          nextTarget: null,
-          sets: [
-            {
-              id: makeUuid(),
-              setNumber: 1,
-              setType: 'working',
-              weightKg: null,
-              reps: 8,
-              rir: null,
-              completed: false,
-              completedAt: null,
-            },
-          ],
-        };
-        set({ exercises: [...current, newExercise] });
+        if (current.some((ex) => ex.exerciseId === exercise.id)) return;
+        set({ exercises: [...current, buildBlankDraftExercise(exercise)] });
+      },
+
+      addExerciseWithOverview: (overview) => {
+        const current = get().exercises;
+        if (current.some((ex) => ex.exerciseId === overview.exercise.id)) return;
+        set({ exercises: [...current, buildDraftExerciseFromOverview(overview)] });
       },
 
       removeExercise: (exerciseId) => {
@@ -220,25 +128,95 @@ export const useWorkoutDraftStore = create<WorkoutDraftState>()(
         });
       },
 
+      moveExercise: (fromIndex, toIndex) => {
+        const current = get().exercises;
+        if (
+          fromIndex < 0 ||
+          toIndex < 0 ||
+          fromIndex >= current.length ||
+          toIndex >= current.length ||
+          fromIndex === toIndex
+        ) {
+          return;
+        }
+        const copy = current.slice();
+        const [moved] = copy.splice(fromIndex, 1);
+        if (!moved) return;
+        copy.splice(toIndex, 0, moved);
+        set({ exercises: copy });
+      },
+
+      swapExercise: (oldExerciseId, overview) => {
+        const current = get().exercises;
+        if (
+          overview.exercise.id !== oldExerciseId &&
+          current.some((ex) => ex.exerciseId === overview.exercise.id)
+        ) {
+          return;
+        }
+        const active = get().activeField;
+        set({
+          exercises: current.map((ex) =>
+            ex.exerciseId === oldExerciseId
+              ? buildDraftExerciseFromOverview(overview, ex.sets.length)
+              : ex,
+          ),
+          activeField: active?.exerciseId === oldExerciseId ? null : active,
+        });
+      },
+
+      toggleExerciseJointDiscomfort: (exerciseId) => {
+        set({
+          exercises: get().exercises.map((ex) =>
+            ex.exerciseId === exerciseId ? { ...ex, jointDiscomfort: !ex.jointDiscomfort } : ex,
+          ),
+        });
+      },
+
+      applySameAsLast: (exerciseId) => {
+        set({
+          exercises: get().exercises.map((ex) => {
+            if (
+              ex.exerciseId !== exerciseId ||
+              !ex.lastSession ||
+              ex.lastSession.sets.length === 0
+            ) {
+              return ex;
+            }
+            const lastSets = ex.lastSession.sets;
+            let workingIdx = 0;
+            const updatedSets = ex.sets.map((s) => {
+              if (s.setType === 'warmup') return s;
+              const src = lastSets[workingIdx] ?? lastSets[lastSets.length - 1];
+              workingIdx += 1;
+              return src ? { ...s, weightKg: src.weightKg, reps: src.reps } : s;
+            });
+            return { ...ex, sets: updatedSets };
+          }),
+        });
+      },
+
       addSet: (exerciseId) => {
         set({
           exercises: get().exercises.map((ex) => {
             if (ex.exerciseId !== exerciseId) return ex;
             const prev = ex.sets[ex.sets.length - 1];
-            const nextSets = renumberSets([
-              ...ex.sets,
-              {
-                id: makeUuid(),
-                setNumber: ex.sets.length + 1,
-                setType: 'working',
-                weightKg: prev?.weightKg ?? null,
-                reps: prev?.reps ?? ex.repMin,
-                rir: null,
-                completed: false,
-                completedAt: null,
-              },
-            ]);
-            return { ...ex, sets: nextSets };
+            return {
+              ...ex,
+              sets: renumberSets([
+                ...ex.sets,
+                {
+                  id: makeUuid(),
+                  setNumber: ex.sets.length + 1,
+                  setType: 'working',
+                  weightKg: prev?.weightKg ?? null,
+                  reps: prev?.reps ?? ex.repMin,
+                  rir: null,
+                  completed: false,
+                  completedAt: null,
+                },
+              ]),
+            };
           }),
         });
       },
@@ -246,10 +224,11 @@ export const useWorkoutDraftStore = create<WorkoutDraftState>()(
       removeSet: (exerciseId, setId) => {
         const active = get().activeField;
         set({
-          exercises: get().exercises.map((ex) => {
-            if (ex.exerciseId !== exerciseId) return ex;
-            return { ...ex, sets: renumberSets(ex.sets.filter((s) => s.id !== setId)) };
-          }),
+          exercises: get().exercises.map((ex) =>
+            ex.exerciseId === exerciseId
+              ? { ...ex, sets: renumberSets(ex.sets.filter((s) => s.id !== setId)) }
+              : ex,
+          ),
           activeField: active?.setId === setId ? null : active,
         });
       },
@@ -270,13 +249,11 @@ export const useWorkoutDraftStore = create<WorkoutDraftState>()(
 
       updateSet: (exerciseId, setId, patch) => {
         set({
-          exercises: get().exercises.map((ex) => {
-            if (ex.exerciseId !== exerciseId) return ex;
-            return {
-              ...ex,
-              sets: ex.sets.map((s) => (s.id === setId ? { ...s, ...patch } : s)),
-            };
-          }),
+          exercises: get().exercises.map((ex) =>
+            ex.exerciseId === exerciseId
+              ? { ...ex, sets: ex.sets.map((s) => (s.id === setId ? { ...s, ...patch } : s)) }
+              : ex,
+          ),
         });
       },
 
@@ -322,7 +299,6 @@ export const useWorkoutDraftStore = create<WorkoutDraftState>()(
       stepActiveField: (delta) => {
         const active = get().activeField;
         if (!active) return;
-
         set({
           exercises: get().exercises.map((ex) => {
             if (ex.exerciseId !== active.exerciseId) return ex;
@@ -331,11 +307,15 @@ export const useWorkoutDraftStore = create<WorkoutDraftState>()(
               sets: ex.sets.map((s) => {
                 if (s.id !== active.setId) return s;
                 if (active.field === 'weight') {
-                  const nextWeight = Math.max(0, roundTo((s.weightKg ?? 0) + delta, 2));
-                  return { ...s, weightKg: nextWeight };
+                  return {
+                    ...s,
+                    weightKg: Math.min(1000, Math.max(0, roundTo((s.weightKg ?? 0) + delta, 2))),
+                  };
                 }
-                const nextReps = Math.max(1, Math.round((s.reps ?? ex.repMin) + delta));
-                return { ...s, reps: nextReps };
+                return {
+                  ...s,
+                  reps: Math.min(200, Math.max(1, Math.round((s.reps ?? ex.repMin) + delta))),
+                };
               }),
             };
           }),
@@ -354,8 +334,7 @@ export const useWorkoutDraftStore = create<WorkoutDraftState>()(
       adjustRestTimer: (deltaSeconds) => {
         const currentEnd = get().restEndsAtEpochMs;
         if (!currentEnd) return;
-        const nextEnd = Math.max(Date.now(), currentEnd + deltaSeconds * 1000);
-        set({ restEndsAtEpochMs: nextEnd });
+        set({ restEndsAtEpochMs: Math.max(Date.now(), currentEnd + deltaSeconds * 1000) });
       },
 
       clearRestTimer: () => set({ restEndsAtEpochMs: null }),

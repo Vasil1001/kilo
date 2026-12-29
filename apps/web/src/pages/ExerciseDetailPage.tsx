@@ -1,22 +1,30 @@
-import { ANALYTICS_RANGES, type AnalyticsRange } from '@kilo/shared';
-import { ArrowLeft, Trophy } from 'lucide-react';
+import { ANALYTICS_RANGES, type AnalyticsRange, type UnitPref } from '@kilo/shared';
+import { useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ExerciseDetailHeader } from '@/components/exercise/ExerciseDetailHeader';
 import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardHeader, CardTitle } from '@/components/ui/card';
-import { useExerciseAnalytics, useExerciseHistory, useMe } from '@/hooks/queries';
-import { formatDisplayWeight, formatShortDate, formatVolume, toDisplayWeight } from '@/lib/utils';
-
-type ChartMetric = 'e1rm' | 'weight' | 'volume';
+  type ChartMetric,
+  ExerciseProgressChart,
+} from '@/components/exercise/ExerciseProgressChart';
+import { ExerciseQuickLogCard } from '@/components/exercise/ExerciseQuickLogCard';
+import { ExerciseRecentSessionsCard } from '@/components/exercise/ExerciseRecentSessionsCard';
+import { ExerciseSwapSheet } from '@/components/exercise/ExerciseSwapSheet';
+import { ExerciseTargetSettingsSheet } from '@/components/exercise/ExerciseTargetSettingsSheet';
+import { LiftSwitcherSheet } from '@/components/lifts/LiftSwitcherSheet';
+import { PrCelebrationModal } from '@/components/workout/PrCelebrationModal';
+import {
+  useExerciseAnalytics,
+  useExerciseHistory,
+  useExerciseOverview,
+  useExercises,
+  useMe,
+  useMyLifts,
+  usePutMyLifts,
+  useSessions,
+} from '@/hooks/queries';
+import { useExerciseQuickLog } from '@/hooks/use-exercise-quick-log';
+import { useRestTimer } from '@/hooks/use-rest-timer';
+import { getLoggedTodayExerciseIds } from '@/lib/home-metrics';
 
 export function ExerciseDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -33,9 +41,29 @@ export function ExerciseDetailPage() {
     metricParam === 'weight' || metricParam === 'volume' ? metricParam : 'e1rm';
 
   const { data: user } = useMe();
-  const unit = user?.unitPref ?? 'kg';
-  const { data: analytics, isLoading } = useExerciseAnalytics(id, range);
+  const unit: UnitPref = user?.unitPref ?? 'kg';
+
+  const { data: overview, isLoading: overviewLoading } = useExerciseOverview(id);
+  const { data: analytics, isLoading: analyticsLoading } = useExerciseAnalytics(id, range);
   const { data: history } = useExerciseHistory(id ?? null, 10);
+  const { data: myLifts } = useMyLifts();
+  const { data: allExercises } = useExercises();
+  const { data: recentSessionsRes } = useSessions({ limit: 20, status: 'completed' });
+
+  const putMyLiftsMutation = usePutMyLifts();
+  const { isRunning: restRunning, remainingSeconds } = useRestTimer();
+  const quickLog = useExerciseQuickLog(id, overview, unit);
+
+  const [swapOpen, setSwapOpen] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [targetOpen, setTargetOpen] = useState(false);
+  const [showPlateCalc, setShowPlateCalc] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
+
+  const loggedTodayIds = useMemo(
+    () => getLoggedTodayExerciseIds(recentSessionsRes?.data ?? []),
+    [recentSessionsRes],
+  );
 
   const setParam = (key: string, val: string) => {
     const next = new URLSearchParams(searchParams);
@@ -43,193 +71,129 @@ export function ExerciseDetailPage() {
     setSearchParams(next, { replace: true });
   };
 
-  const chartPoints = (analytics?.points ?? []).map((pt) => {
-    const value =
-      metric === 'e1rm'
-        ? pt.bestE1rmKg !== null
-          ? toDisplayWeight(pt.bestE1rmKg, unit)
-          : null
-        : metric === 'weight'
-          ? toDisplayWeight(pt.topWeightKg, unit)
-          : toDisplayWeight(pt.totalVolumeKg, unit);
-    return {
-      date: formatShortDate(pt.completedAt),
-      value,
-      isDeload: pt.isDeload,
-    };
-  });
+  const handleTogglePin = async () => {
+    if (!overview || !myLifts) return;
+    setPinError(null);
+    const currentIds = myLifts.map((l) => l.exerciseId);
+    const exists = currentIds.includes(overview.exercise.id);
+    const nextIds = exists
+      ? currentIds.filter((exId) => exId !== overview.exercise.id)
+      : [...currentIds, overview.exercise.id];
+    try {
+      await putMyLiftsMutation.mutateAsync({
+        lifts: nextIds.map((exerciseId) => ({ exerciseId })),
+      });
+    } catch (err) {
+      setPinError(err instanceof Error ? err.message : 'Unable to update pinned lifts right now.');
+    }
+  };
 
-  const hasChartValues = chartPoints.some((p) => p.value !== null);
+  if (overviewLoading || !overview) {
+    return (
+      <div className="space-y-4">
+        <div className="h-12 w-48 animate-pulse rounded-2xl bg-[var(--bg-surface)]" />
+        <div className="h-64 animate-pulse rounded-[24px] bg-[var(--bg-surface)]" />
+        <div className="h-44 animate-pulse rounded-[24px] bg-[var(--bg-surface)]" />
+      </div>
+    );
+  }
+
+  const { exercise, isPinned, lastSession, alternatives } = overview;
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <Button variant="ghost" size="icon" onClick={() => navigate(-1)} aria-label="Go back">
-          <ArrowLeft className="h-5 w-5" />
-        </Button>
-        <div className="min-w-0">
-          <h1 className="truncate text-xl font-bold tracking-tight">
-            {analytics?.exerciseName ?? 'Exercise Analytics'}
-          </h1>
-          <p className="text-xs text-zinc-400">
-            Progression chart (sets &gt; 12 reps excluded from e1RM) &amp; all-time PRs.
-          </p>
-        </div>
-      </div>
+      <ExerciseDetailHeader
+        overview={overview}
+        hasMyLifts={Boolean(myLifts)}
+        pinPending={putMyLiftsMutation.isPending}
+        pinError={pinError}
+        restRunning={restRunning}
+        remainingSeconds={remainingSeconds}
+        onBack={() => navigate(-1)}
+        onOpenSwitcher={() => setSwitcherOpen(true)}
+        onOpenSwap={() => setSwapOpen(true)}
+        onTogglePin={() => void handleTogglePin()}
+      />
 
-      {analytics ? (
-        <div className="grid grid-cols-3 gap-2">
-          <Card className="p-3 text-center">
-            <p className="text-[11px] text-zinc-400">Weight PR</p>
-            <p className="mt-1 text-sm font-bold text-amber-300">
-              {analytics.records.weightPr
-                ? formatDisplayWeight(analytics.records.weightPr.value, unit)
-                : '—'}
-            </p>
-          </Card>
-          <Card className="p-3 text-center">
-            <p className="text-[11px] text-zinc-400">Rep PR</p>
-            <p className="mt-1 text-sm font-bold text-sky-300">
-              {analytics.records.repPr
-                ? `${formatDisplayWeight(analytics.records.repPr.weightKg, unit)} × ${analytics.records.repPr.reps}`
-                : '—'}
-            </p>
-          </Card>
-          <Card className="p-3 text-center">
-            <p className="text-[11px] text-zinc-400">Est. 1RM PR</p>
-            <p className="mt-1 text-sm font-bold text-emerald-300">
-              {analytics.records.e1rmPr
-                ? formatDisplayWeight(analytics.records.e1rmPr.value, unit)
-                : '—'}
-            </p>
-          </Card>
-        </div>
-      ) : null}
+      <ExerciseQuickLogCard
+        exercise={exercise}
+        prescription={overview.prescription}
+        lastSession={lastSession}
+        unit={unit}
+        todaySets={quickLog.todaySets}
+        jointDiscomfort={quickLog.jointDiscomfort}
+        showPlateCalc={showPlateCalc}
+        tonnageMetrics={quickLog.tonnageMetrics}
+        firstWorkingWeightKg={quickLog.firstWorkingWeightKg}
+        saveError={quickLog.saveError}
+        savedToast={quickLog.savedToast}
+        savingBusy={quickLog.savingBusy}
+        completedCount={quickLog.completedCount}
+        onApplySameAsLast={quickLog.applySameAsLast}
+        onApplyTargetSets={quickLog.applyTargetSets}
+        onOpenTargetSettings={() => setTargetOpen(true)}
+        onToggleJointDiscomfort={quickLog.toggleJointDiscomfort}
+        onTogglePlateCalc={() => setShowPlateCalc((v) => !v)}
+        onUpdateSetField={quickLog.updateSetField}
+        onToggleDone={quickLog.toggleDone}
+        onAddSet={quickLog.addSet}
+        onRemoveLastSet={quickLog.removeLastSet}
+        onOpenSwitcher={() => setSwitcherOpen(true)}
+        onSave={() => void quickLog.saveQuickLog()}
+      />
 
-      <Card>
-        <CardHeader className="flex-col items-stretch gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex gap-1 rounded-xl bg-zinc-950 p-1">
-            {(
-              [
-                { id: 'e1rm', label: 'e1RM' },
-                { id: 'weight', label: 'Top Load' },
-                { id: 'volume', label: 'Tonnage' },
-              ] as const
-            ).map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setParam('metric', m.id)}
-                className={`min-h-9 flex-1 rounded-lg px-2.5 text-xs font-medium cursor-pointer ${
-                  metric === m.id ? 'bg-zinc-800 text-emerald-300' : 'text-zinc-400'
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
+      <ExerciseProgressChart
+        analytics={analytics}
+        isLoading={analyticsLoading}
+        metric={metric}
+        range={range}
+        unit={unit}
+        onChangeMetric={(m) => setParam('metric', m)}
+        onChangeRange={(r) => setParam('range', r)}
+      />
 
-          <div className="flex gap-1 rounded-xl bg-zinc-950 p-1">
-            {ANALYTICS_RANGES.map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => setParam('range', r)}
-                className={`min-h-9 flex-1 rounded-lg px-2.5 text-xs font-medium uppercase cursor-pointer ${
-                  range === r ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400'
-                }`}
-              >
-                {r}
-              </button>
-            ))}
-          </div>
-        </CardHeader>
+      <ExerciseRecentSessionsCard analytics={analytics} history={history} unit={unit} />
 
-        {isLoading ? (
-          <div className="h-60 animate-pulse rounded-xl bg-zinc-950" />
-        ) : hasChartValues ? (
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height={256} minWidth={0}>
-              <LineChart data={chartPoints} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
-                <XAxis dataKey="date" stroke="#a1a1aa" fontSize={11} />
-                <YAxis stroke="#a1a1aa" fontSize={11} domain={['auto', 'auto']} width={46} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#18181b',
-                    borderColor: '#3f3f46',
-                    borderRadius: '12px',
-                    fontSize: '12px',
-                  }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="value"
-                  name={`${metric === 'e1rm' ? 'Est. 1RM' : metric === 'weight' ? 'Top Load' : 'Volume'} (${unit})`}
-                  stroke="#10b981"
-                  strokeWidth={2.5}
-                  dot={{ r: 3.5, fill: '#10b981' }}
-                  connectNulls={false}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        ) : (
-          <p className="py-10 text-center text-xs text-zinc-400">
-            {metric === 'e1rm' && (analytics?.points.length ?? 0) > 0
-              ? 'All logged working sets in this range exceeded 12 reps (guarded e1RM excluded). Switch to Top Load or Tonnage.'
-              : 'No data points in this date range yet.'}
-          </p>
-        )}
-      </Card>
+      <ExerciseSwapSheet
+        open={swapOpen}
+        onClose={() => setSwapOpen(false)}
+        exercise={exercise}
+        alternatives={alternatives}
+        unit={unit}
+        onSelectAlternative={(altId) => {
+          setSwapOpen(false);
+          navigate(`/exercises/${altId}`);
+        }}
+      />
 
-      <Card>
-        <CardHeader>
-          <div className="flex items-center gap-2">
-            <Trophy className="h-4 w-4 text-emerald-400" />
-            <CardTitle>Recent Sessions</CardTitle>
-          </div>
-        </CardHeader>
-        {history && history.length > 0 ? (
-          <div className="space-y-2.5">
-            {history.map((session) => (
-              <div
-                key={session.sessionId}
-                className="rounded-xl border border-zinc-800 bg-zinc-950 p-3"
-              >
-                <div className="mb-1.5 flex items-center justify-between text-xs">
-                  <span className="font-semibold text-zinc-200">
-                    {session.sessionName} • {formatShortDate(session.completedAt)}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    {session.isDeload ? <Badge variant="amber">Deload</Badge> : null}
-                    <span className="text-zinc-400">
-                      {formatVolume(session.totalVolumeKg, unit)}
-                    </span>
-                  </div>
-                </div>
-                <div className="flex flex-wrap gap-1.5 text-xs">
-                  {session.sets.map((s) => (
-                    <span
-                      key={s.id}
-                      className={`rounded-lg px-2 py-1 font-mono ${
-                        s.setType === 'warmup'
-                          ? 'bg-amber-500/10 text-amber-300'
-                          : 'bg-zinc-900 text-zinc-200'
-                      }`}
-                    >
-                      {s.setType === 'warmup' ? 'W: ' : ''}
-                      {formatDisplayWeight(s.weightKg, unit)}×{s.reps}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="py-4 text-center text-xs text-zinc-500">No completed sessions yet.</p>
-        )}
-      </Card>
+      <LiftSwitcherSheet
+        open={switcherOpen}
+        onClose={() => setSwitcherOpen(false)}
+        myLifts={myLifts ?? []}
+        allExercises={allExercises ?? []}
+        unit={unit}
+        loggedTodayIds={loggedTodayIds}
+        currentExerciseId={exercise.id}
+      />
+
+      <ExerciseTargetSettingsSheet
+        open={targetOpen}
+        onClose={() => setTargetOpen(false)}
+        exercise={exercise}
+        prescription={overview.prescription}
+        isPinned={isPinned}
+        myLifts={myLifts}
+        unit={unit}
+        isSaving={putMyLiftsMutation.isPending}
+        onSaveLifts={(body) => putMyLiftsMutation.mutateAsync(body)}
+      />
+
+      <PrCelebrationModal
+        result={quickLog.prModalResult}
+        unit={unit}
+        actionLabel="Continue"
+        onClose={quickLog.clearPrModal}
+      />
     </div>
   );
 }
