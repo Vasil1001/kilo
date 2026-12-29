@@ -200,6 +200,7 @@ export async function getRoutineById(userId: string, routineId: string): Promise
         ? {
             sessionId: latest.sessionId,
             completedAt: latest.completedAt.toISOString(),
+            jointDiscomfort: Boolean(latest.jointDiscomfort),
             sets: latest.workingSets
               .slice()
               .sort((a, b) => a.setNumber - b.setNumber)

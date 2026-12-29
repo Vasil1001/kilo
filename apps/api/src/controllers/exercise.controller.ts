@@ -9,6 +9,7 @@ import {
 import {
   createCustomExercise,
   getExerciseHistory,
+  getExerciseOverview,
   listExercises,
 } from '../services/exercise.service.js';
 import { sendData } from '../utils/http.js';
@@ -25,6 +26,13 @@ export async function postExercise(req: Request, res: Response): Promise<void> {
   const body = getValidatedBody<CreateExerciseBody>(res);
   const exercise = await createCustomExercise(userId, body);
   sendData(res, exercise, 201);
+}
+
+export async function getExerciseDetailHandler(req: Request, res: Response): Promise<void> {
+  const { userId } = getAuthContext(req);
+  const { id } = getValidatedParams<{ id: string }>(res);
+  const overview = await getExerciseOverview(userId, id);
+  sendData(res, overview);
 }
 
 export async function getExerciseHistoryHandler(req: Request, res: Response): Promise<void> {

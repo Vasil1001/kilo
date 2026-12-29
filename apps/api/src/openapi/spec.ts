@@ -20,6 +20,7 @@ import {
   ExerciseHistoryQuerySchema,
   ExerciseHistorySessionSchema,
   ExerciseIdParamsSchema,
+  ExerciseOverviewResponseSchema,
   ExerciseQuerySchema,
   ExerciseSchema,
   HealthResponseSchema,
@@ -28,8 +29,12 @@ import {
   MuscleVolumeQuerySchema,
   MuscleVolumeResponseSchema,
   PaginationMetaSchema,
+  PinnedLiftSchema,
+  PutMyLiftsBodySchema,
+  QuickLogExerciseBodySchema,
   RefreshBodySchema,
   RegisterBodySchema,
+  ReorderMyLiftsBodySchema,
   RoutineDetailSchema,
   RoutineIdParamsSchema,
   RoutineSummarySchema,
@@ -203,7 +208,7 @@ function buildRegistry(): OpenAPIRegistry {
     path: '/api/v1/auth/me',
     tags: ['Auth'],
     security: secured,
-    summary: 'Update user unit preference (kg or lb)',
+    summary: 'Update user unit preference (kg or lb) or onboarding state',
     request: {
       body: { content: { 'application/json': { schema: UpdateMeBodySchema } } },
     },
@@ -252,6 +257,27 @@ function buildRegistry(): OpenAPIRegistry {
 
   registry.registerPath({
     method: 'get',
+    path: '/api/v1/exercises/{id}',
+    tags: ['Exercises'],
+    security: secured,
+    summary:
+      'Get exercise overview, prescription, last session, progression target, and swap alternatives',
+    request: {
+      params: ExerciseIdParamsSchema,
+    },
+    responses: {
+      200: {
+        description: 'Exercise overview payload',
+        content: {
+          'application/json': { schema: envelope(ExerciseOverviewResponseSchema) },
+        },
+      },
+      404: ErrorResponse,
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
     path: '/api/v1/exercises/{id}/history',
     tags: ['Exercises'],
     security: secured,
@@ -268,6 +294,57 @@ function buildRegistry(): OpenAPIRegistry {
         },
       },
       404: ErrorResponse,
+    },
+  });
+
+  // My Lifts
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/my-lifts',
+    tags: ['My Lifts'],
+    security: secured,
+    summary: 'List pinned My Lifts in user sort order enriched with lastSession and nextTarget',
+    responses: {
+      200: {
+        description: 'Pinned lifts list',
+        content: { 'application/json': { schema: envelope(z.array(PinnedLiftSchema)) } },
+      },
+    },
+  });
+
+  registry.registerPath({
+    method: 'put',
+    path: '/api/v1/my-lifts',
+    tags: ['My Lifts'],
+    security: secured,
+    summary: 'Replace pinned My Lifts selection and mark onboarding complete',
+    request: {
+      body: { content: { 'application/json': { schema: PutMyLiftsBodySchema } } },
+    },
+    responses: {
+      200: {
+        description: 'Updated pinned lifts list',
+        content: { 'application/json': { schema: envelope(z.array(PinnedLiftSchema)) } },
+      },
+      400: ErrorResponse,
+    },
+  });
+
+  registry.registerPath({
+    method: 'patch',
+    path: '/api/v1/my-lifts/reorder',
+    tags: ['My Lifts'],
+    security: secured,
+    summary: 'Persist updated sort order for pinned My Lifts',
+    request: {
+      body: { content: { 'application/json': { schema: ReorderMyLiftsBodySchema } } },
+    },
+    responses: {
+      200: {
+        description: 'Reordered pinned lifts list',
+        content: { 'application/json': { schema: envelope(z.array(PinnedLiftSchema)) } },
+      },
+      400: ErrorResponse,
     },
   });
 
@@ -355,6 +432,26 @@ function buildRegistry(): OpenAPIRegistry {
   });
 
   // Sessions
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/sessions/quick-log',
+    tags: ['Sessions'],
+    security: secured,
+    summary:
+      'Quick-log sets for one exercise, grouping automatically into an active same-visit session',
+    request: {
+      body: { content: { 'application/json': { schema: QuickLogExerciseBodySchema } } },
+    },
+    responses: {
+      200: {
+        description: 'Quick-logged sets saved and PRs evaluated',
+        content: { 'application/json': { schema: envelope(CompleteSessionResponseSchema) } },
+      },
+      400: ErrorResponse,
+      404: ErrorResponse,
+    },
+  });
+
   registry.registerPath({
     method: 'post',
     path: '/api/v1/sessions',

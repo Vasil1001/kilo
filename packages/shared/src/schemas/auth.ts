@@ -19,14 +19,20 @@ export const RefreshBodySchema = z
   })
   .optional();
 
-export const UpdateMeBodySchema = z.object({
-  unitPref: UnitPrefSchema,
-});
+export const UpdateMeBodySchema = z
+  .object({
+    unitPref: UnitPrefSchema.optional(),
+    hasCompletedOnboarding: z.boolean().optional(),
+  })
+  .refine((data) => data.unitPref !== undefined || data.hasCompletedOnboarding !== undefined, {
+    message: 'At least one field must be provided',
+  });
 
 export const UserResponseSchema = z.object({
   id: UuidSchema,
   email: z.string().email(),
   unitPref: UnitPrefSchema,
+  hasCompletedOnboarding: z.boolean(),
   isDemo: z.boolean(),
   demoExpiresAt: IsoDateTimeSchema.nullable(),
   createdAt: IsoDateTimeSchema,

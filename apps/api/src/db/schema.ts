@@ -28,6 +28,7 @@ export const users = pgTable(
     email: text('email').notNull(),
     passwordHash: text('password_hash').notNull(),
     unitPref: text('unit_pref').$type<UnitPref>().notNull().default('kg'),
+    hasCompletedOnboarding: boolean('has_completed_onboarding').notNull().default(false),
     isDemo: boolean('is_demo').notNull().default(false),
     demoExpiresAt: timestamp('demo_expires_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -184,6 +185,7 @@ export const workoutSets = pgTable(
     }).notNull(),
     reps: smallint('reps').notNull(),
     rir: smallint('rir'),
+    jointDiscomfort: boolean('joint_discomfort').notNull().default(false),
     estimated1rmKg: numeric('estimated_1rm_kg', {
       precision: 6,
       scale: 2,
@@ -233,6 +235,44 @@ export const personalRecords = pgTable(
       table.exerciseId,
       table.recordType,
       table.achievedAt.desc(),
+    ),
+  ],
+);
+
+export const userPinnedExercises = pgTable(
+  'user_pinned_exercises',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    exerciseId: uuid('exercise_id')
+      .notNull()
+      .references(() => exercises.id, { onDelete: 'cascade' }),
+    sortOrder: smallint('sort_order').notNull(),
+    targetSets: smallint('target_sets').notNull().default(3),
+    repMin: smallint('rep_min').notNull().default(8),
+    repMax: smallint('rep_max').notNull().default(12),
+    progressionModel: text('progression_model')
+      .$type<ProgressionModel>()
+      .notNull()
+      .default('DOUBLE'),
+    weightIncrementKg: numeric('weight_increment_kg', {
+      precision: 5,
+      scale: 2,
+      mode: 'number',
+    })
+      .notNull()
+      .default(2.5),
+    restSeconds: smallint('rest_seconds').notNull().default(120),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('user_pinned_exercises_user_exercise_uq').on(table.userId, table.exerciseId),
+    index('user_pinned_exercises_user_order_idx').on(table.userId, table.sortOrder),
+    check(
+      'user_pinned_exercises_rep_range_chk',
+      sql`${table.repMin} > 0 AND ${table.repMin} <= ${table.repMax}`,
     ),
   ],
 );

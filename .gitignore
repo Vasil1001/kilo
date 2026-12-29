@@ -7,6 +7,9 @@ coverage/
 !.env.example
 *.md
 !README.md
+!AGENTS.md
+!DESIGN_LANGUAGE.md
+!docs/*.md
 *.log
 .DS_Store
 .vite/

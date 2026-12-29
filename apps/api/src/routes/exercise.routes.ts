@@ -6,6 +6,7 @@ import {
 } from '@kilo/shared';
 import { Router } from 'express';
 import {
+  getExerciseDetailHandler,
   getExerciseHistoryHandler,
   getExercises,
   postExercise,
@@ -19,6 +20,11 @@ exerciseRouter.use(requireAuth);
 
 exerciseRouter.get('/', validateRequest({ query: ExerciseQuerySchema }), getExercises);
 exerciseRouter.post('/', validateRequest({ body: CreateExerciseBodySchema }), postExercise);
+exerciseRouter.get(
+  '/:id',
+  validateRequest({ params: ExerciseIdParamsSchema }),
+  getExerciseDetailHandler,
+);
 exerciseRouter.get(
   '/:id/history',
   validateRequest({ params: ExerciseIdParamsSchema, query: ExerciseHistoryQuerySchema }),

@@ -28,6 +28,7 @@ export const UpsertSetItemSchema = z.object({
   weightKg: z.number().min(0).max(1000),
   reps: z.number().int().min(1).max(200),
   rir: z.number().int().min(0).max(10).nullable().optional(),
+  jointDiscomfort: z.boolean().optional(),
   completedAt: IsoDateTimeSchema.optional(),
 });
 
@@ -54,6 +55,7 @@ export const WorkoutSetSchema = z.object({
   weightKg: z.number().nonnegative(),
   reps: z.number().int().positive(),
   rir: z.number().int().min(0).max(10).nullable(),
+  jointDiscomfort: z.boolean(),
   estimated1rmKg: z.number().nullable(),
   completedAt: IsoDateTimeSchema,
 });
@@ -70,6 +72,34 @@ export const PersonalRecordSchema = z.object({
   achievedAt: IsoDateTimeSchema,
 });
 
+export const SessionExerciseSummarySetSchema = z.object({
+  weightKg: z.number().nonnegative(),
+  reps: z.number().int().positive(),
+});
+
+export const SessionExerciseSummarySchema = z.object({
+  exerciseId: UuidSchema,
+  exerciseName: z.string(),
+  primaryMuscle: MuscleGroupSchema,
+  workingSetsCount: z.number().int().nonnegative(),
+  sets: z.array(SessionExerciseSummarySetSchema),
+});
+
+export const QuickLogSetItemSchema = z.object({
+  setNumber: z.number().int().min(1).max(50),
+  setType: SetTypeSchema.default('working'),
+  weightKg: z.number().min(0).max(1000),
+  reps: z.number().int().min(1).max(200),
+  rir: z.number().int().min(0).max(10).nullable().optional(),
+  jointDiscomfort: z.boolean().optional(),
+});
+
+export const QuickLogExerciseBodySchema = z.object({
+  exerciseId: UuidSchema,
+  sets: z.array(QuickLogSetItemSchema).min(1).max(50),
+  sessionId: UuidSchema.optional(),
+});
+
 export const WorkoutSessionSchema = z.object({
   id: UuidSchema,
   userId: UuidSchema,
@@ -84,6 +114,7 @@ export const WorkoutSessionSchema = z.object({
   prCount: z.number().int().nonnegative().optional(),
   sets: z.array(WorkoutSetSchema).optional(),
   personalRecords: z.array(PersonalRecordSchema).optional(),
+  exercisesSummary: z.array(SessionExerciseSummarySchema).optional(),
 });
 
 export const CompleteSessionResponseSchema = z.object({
@@ -105,5 +136,8 @@ export type UpsertSessionSetsBody = z.infer<typeof UpsertSessionSetsBodySchema>;
 export type CompleteSessionBody = z.infer<typeof CompleteSessionBodySchema>;
 export type WorkoutSetDto = z.infer<typeof WorkoutSetSchema>;
 export type PersonalRecordDto = z.infer<typeof PersonalRecordSchema>;
+export type SessionExerciseSummary = z.infer<typeof SessionExerciseSummarySchema>;
+export type QuickLogSetItem = z.infer<typeof QuickLogSetItemSchema>;
+export type QuickLogExerciseBody = z.infer<typeof QuickLogExerciseBodySchema>;
 export type WorkoutSessionDto = z.infer<typeof WorkoutSessionSchema>;
 export type CompleteSessionResponse = z.infer<typeof CompleteSessionResponseSchema>;

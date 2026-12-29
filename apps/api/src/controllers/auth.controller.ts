@@ -14,7 +14,7 @@ import {
   REFRESH_TOKEN_TTL_DAYS,
   refreshSession,
   registerUser,
-  updateUserUnitPref,
+  updateUserProfile,
 } from '../services/auth.service.js';
 import { provisionGuestDemo } from '../services/demo.service.js';
 import { sendData } from '../utils/http.js';
@@ -136,6 +136,6 @@ export async function getMe(req: Request, res: Response): Promise<void> {
 export async function patchMe(req: Request, res: Response): Promise<void> {
   const { userId } = getAuthContext(req);
   const body = getValidatedBody<UpdateMeBody>(res);
-  const user = await updateUserUnitPref(userId, body.unitPref);
+  const user = await updateUserProfile(userId, body);
   sendData(res, user);
 }

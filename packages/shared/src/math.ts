@@ -72,3 +72,58 @@ export function calculateSetVolume(
   }
   return roundTo(weightKg * reps, 2);
 }
+
+/**
+ * Formats a Date or ISO timestamp as a local calendar YYYY-MM-DD key so
+ * late-night sessions stay on the lifter's local calendar day.
+ */
+export function toLocalDateKey(isoOrDate: string | Date): string {
+  const date = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate;
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Computes per-side barbell plate breakdown for a 20 kg / 45 lb Olympic bar.
+ */
+export function computeBarbellPlatesPerSide(totalKg: number, unit: UnitPref): string {
+  if (unit === 'lb') {
+    const totalLb = kgToLb(totalKg, 1);
+    const barLb = 45;
+    if (!Number.isFinite(totalLb) || totalLb <= barLb) {
+      return 'Empty 45 lb bar';
+    }
+    let remaining = Math.round(((totalLb - barLb) / 2) * 10) / 10;
+    const plates = [45, 35, 25, 10, 5, 2.5];
+    const counts: string[] = [];
+    for (const plate of plates) {
+      const count = Math.floor((remaining + 1e-6) / plate);
+      if (count > 0) {
+        counts.push(count > 1 ? `${count}×${plate}` : `${plate}`);
+        remaining = Math.round((remaining - count * plate) * 10) / 10;
+      }
+    }
+    return counts.length > 0 ? `${counts.join(' + ')} lb per side` : 'Empty 45 lb bar';
+  }
+
+  const barKg = 20;
+  if (!Number.isFinite(totalKg) || totalKg <= barKg) {
+    return 'Empty 20 kg bar';
+  }
+  let remaining = Math.round(((totalKg - barKg) / 2) * 100) / 100;
+  const plates = [25, 20, 15, 10, 5, 2.5, 1.25];
+  const counts: string[] = [];
+  for (const plate of plates) {
+    const count = Math.floor((remaining + 1e-6) / plate);
+    if (count > 0) {
+      counts.push(count > 1 ? `${count}×${plate}` : `${plate}`);
+      remaining = Math.round((remaining - count * plate) * 100) / 100;
+    }
+  }
+  return counts.length > 0 ? `${counts.join(' + ')} kg per side` : 'Empty 20 kg bar';
+}
