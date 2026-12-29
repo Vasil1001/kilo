@@ -26,7 +26,7 @@ export function Sheet({ open, onClose, title, subtitle, children }: SheetProps) 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-xs sm:items-center"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-xs sm:items-center"
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -37,11 +37,13 @@ export function Sheet({ open, onClose, title, subtitle, children }: SheetProps) 
         onClick={onClose}
         className="fixed inset-0 cursor-default"
       />
-      <div className="relative z-10 flex max-h-[88vh] w-full max-w-lg flex-col rounded-t-3xl border border-zinc-800 bg-zinc-950 shadow-2xl sm:rounded-3xl">
-        <div className="flex items-start justify-between gap-3 border-b border-zinc-800 px-5 py-4">
+      <div className="relative z-10 flex max-h-[88vh] w-full max-w-lg flex-col rounded-t-[28px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl sm:rounded-[28px]">
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] px-5 py-4">
           <div>
-            <h2 className="text-lg font-semibold text-zinc-50">{title}</h2>
-            {subtitle ? <p className="mt-0.5 text-xs text-zinc-400">{subtitle}</p> : null}
+            <h2 className="text-lg font-semibold tracking-tight text-[var(--ink-primary)]">
+              {title}
+            </h2>
+            {subtitle ? <p className="mt-0.5 text-xs text-[var(--ink-muted)]">{subtitle}</p> : null}
           </div>
           <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close">
             <X className="h-5 w-5" />

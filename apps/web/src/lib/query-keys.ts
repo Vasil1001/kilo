@@ -2,7 +2,9 @@ import type { AnalyticsRange, ExerciseQuery, SessionListQuery } from '@kilo/shar
 
 export const queryKeys = {
   me: ['auth', 'me'] as const,
+  myLifts: ['my-lifts'] as const,
   exercises: (filters?: ExerciseQuery) => ['exercises', filters ?? {}] as const,
+  exerciseOverview: (id: string) => ['exercises', id, 'overview'] as const,
   exerciseHistory: (id: string, limit = 10) => ['exercises', id, 'history', limit] as const,
   routines: ['routines'] as const,
   routineDetail: (id: string) => ['routines', id] as const,

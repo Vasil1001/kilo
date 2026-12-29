@@ -1,20 +1,35 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { type ReactNode, useEffect } from 'react';
+import { lazy, type ReactNode, Suspense, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
 import { useMe } from '@/hooks/queries';
 import { registerSessionExpiredHandler } from '@/lib/api-client';
 import { queryKeys } from '@/lib/query-keys';
-import { ActiveWorkoutPage } from '@/pages/ActiveWorkoutPage';
-import { AnalyticsPage } from '@/pages/AnalyticsPage';
-import { AuthPage } from '@/pages/AuthPage';
-import { ExerciseDetailPage } from '@/pages/ExerciseDetailPage';
-import { ExercisesPage } from '@/pages/ExercisesPage';
-import { HistoryPage } from '@/pages/HistoryPage';
-import { HomePage } from '@/pages/HomePage';
-import { RoutineBuilderPage } from '@/pages/RoutineBuilderPage';
-import { SettingsPage } from '@/pages/SettingsPage';
 import { useWorkoutDraftStore } from '@/stores/workout-draft.store';
+
+const ActiveWorkoutPage = lazy(() =>
+  import('@/pages/ActiveWorkoutPage').then((m) => ({ default: m.ActiveWorkoutPage })),
+);
+const AnalyticsPage = lazy(() =>
+  import('@/pages/AnalyticsPage').then((m) => ({ default: m.AnalyticsPage })),
+);
+const AuthPage = lazy(() => import('@/pages/AuthPage').then((m) => ({ default: m.AuthPage })));
+const ExerciseDetailPage = lazy(() =>
+  import('@/pages/ExerciseDetailPage').then((m) => ({ default: m.ExerciseDetailPage })),
+);
+const ExercisesPage = lazy(() =>
+  import('@/pages/ExercisesPage').then((m) => ({ default: m.ExercisesPage })),
+);
+const HistoryPage = lazy(() =>
+  import('@/pages/HistoryPage').then((m) => ({ default: m.HistoryPage })),
+);
+const HomePage = lazy(() => import('@/pages/HomePage').then((m) => ({ default: m.HomePage })));
+const RoutineBuilderPage = lazy(() =>
+  import('@/pages/RoutineBuilderPage').then((m) => ({ default: m.RoutineBuilderPage })),
+);
+const SettingsPage = lazy(() =>
+  import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -27,12 +42,12 @@ const queryClient = new QueryClient({
 
 function FullScreenSpinner() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-950 text-zinc-400">
+    <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] text-[var(--ink-muted)]">
       <div className="flex flex-col items-center gap-3">
-        <div className="flex h-10 w-10 animate-pulse items-center justify-center rounded-xl bg-emerald-500 font-black text-zinc-950">
+        <div className="flex h-11 w-11 animate-pulse items-center justify-center rounded-2xl bg-[var(--accent-mint)] font-black text-[#04140d]">
           K
         </div>
-        <span className="text-xs">Loading Kilo...</span>
+        <span className="text-xs font-medium">Loading Kilo...</span>
       </div>
     </div>
   );
@@ -42,14 +57,18 @@ function ProtectedLayout({ children }: { children: ReactNode }) {
   const { data: user, isLoading } = useMe();
   if (isLoading) return <FullScreenSpinner />;
   if (!user) return <Navigate to="/auth" replace />;
-  return <AppShell>{children}</AppShell>;
+  return (
+    <AppShell>
+      <Suspense fallback={<FullScreenSpinner />}>{children}</Suspense>
+    </AppShell>
+  );
 }
 
 function PublicOnlyRoute({ children }: { children: ReactNode }) {
   const { data: user, isLoading } = useMe();
   if (isLoading) return <FullScreenSpinner />;
   if (user) return <Navigate to="/" replace />;
-  return <>{children}</>;
+  return <Suspense fallback={<FullScreenSpinner />}>{children}</Suspense>;
 }
 
 export function App() {
