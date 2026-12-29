@@ -181,11 +181,10 @@ export async function getExerciseHistory(
       completedAt: row.setCompletedAt.toISOString(),
     });
 
-    if (row.jointDiscomfort) {
-      entry.jointDiscomfort = true;
-    }
-
     if (row.setType === 'working') {
+      if (row.jointDiscomfort) {
+        entry.jointDiscomfort = true;
+      }
       if (row.weightKg > entry.topWeightKg) {
         entry.topWeightKg = row.weightKg;
       }

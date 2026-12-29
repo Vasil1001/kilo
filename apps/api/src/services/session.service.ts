@@ -665,6 +665,7 @@ export async function quickLogExerciseSets(
           name: string;
           routineId: string | null;
           isDeload: boolean;
+          completedAt: Date | null;
         }
       | undefined;
 
@@ -675,6 +676,7 @@ export async function quickLogExerciseSets(
           name: workoutSessions.name,
           routineId: workoutSessions.routineId,
           isDeload: workoutSessions.isDeload,
+          completedAt: workoutSessions.completedAt,
         })
         .from(workoutSessions)
         .where(and(eq(workoutSessions.id, input.sessionId), eq(workoutSessions.userId, userId)))
@@ -692,6 +694,7 @@ export async function quickLogExerciseSets(
           name: workoutSessions.name,
           routineId: workoutSessions.routineId,
           isDeload: workoutSessions.isDeload,
+          completedAt: workoutSessions.completedAt,
         })
         .from(workoutSessions)
         .where(
@@ -725,6 +728,7 @@ export async function quickLogExerciseSets(
             name: workoutSessions.name,
             routineId: workoutSessions.routineId,
             isDeload: workoutSessions.isDeload,
+            completedAt: workoutSessions.completedAt,
           });
 
         if (!created) {
@@ -735,6 +739,12 @@ export async function quickLogExerciseSets(
     }
 
     const sessionId = sessionRecord.id;
+    const preserveCompletedAt =
+      input.sessionId !== undefined && sessionRecord.completedAt !== null
+        ? sessionRecord.completedAt
+        : null;
+    const effectiveCompletedAt = preserveCompletedAt ?? now;
+
     const preUpdatePrs = (await fetchSessionPrs(tx, sessionId)).filter(
       (pr) => pr.exerciseId === input.exerciseId,
     );
@@ -758,7 +768,7 @@ export async function quickLogExerciseSets(
         rir: s.rir ?? null,
         jointDiscomfort: s.jointDiscomfort ?? false,
         estimated1rmKg: calculateGuardedE1rm(s.weightKg, s.reps, s.setType),
-        completedAt: now,
+        completedAt: effectiveCompletedAt,
       })),
     );
 
@@ -772,13 +782,17 @@ export async function quickLogExerciseSets(
       distinctExerciseRows.length >= 2 &&
       sessionRecord.name !== 'Quick Workout';
 
-    await tx
-      .update(workoutSessions)
-      .set({
-        completedAt: now,
-        ...(shouldRenameToQuickWorkout ? { name: 'Quick Workout' } : {}),
-      })
-      .where(eq(workoutSessions.id, sessionId));
+    const sessionUpdates: Partial<typeof workoutSessions.$inferInsert> = {};
+    if (preserveCompletedAt === null) {
+      sessionUpdates.completedAt = now;
+    }
+    if (shouldRenameToQuickWorkout) {
+      sessionUpdates.name = 'Quick Workout';
+    }
+
+    if (Object.keys(sessionUpdates).length > 0) {
+      await tx.update(workoutSessions).set(sessionUpdates).where(eq(workoutSessions.id, sessionId));
+    }
 
     await recomputeExercisePrs(tx, userId, [input.exerciseId]);
 

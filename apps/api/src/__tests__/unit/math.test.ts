@@ -54,5 +54,6 @@ describe('math helpers & guarded Epley e1RM', () => {
   it('formats local YYYY-MM-DD calendar date keys cleanly', () => {
     expect(toLocalDateKey(new Date(2026, 0, 5, 23, 30))).toBe('2026-01-05');
     expect(toLocalDateKey(new Date(2026, 11, 25, 0, 15))).toBe('2026-12-25');
+    expect(toLocalDateKey('not-a-date')).toBe('');
   });
 });

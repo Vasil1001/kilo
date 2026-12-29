@@ -501,5 +501,34 @@ describe('My Lifts, Onboarding, Exercise Overview, and Joint Discomfort integrat
     expect(deloadQuickLog.status).toBe(200);
     expect(deloadQuickLog.body.data.session.isDeload).toBe(true);
     expect(deloadQuickLog.body.data.newPersonalRecords).toEqual([]);
+
+    // 5. Explicit historical sessionId preserves original completedAt timestamp
+    const historicalTimestamp = '2026-11-15T09:30:00.000Z';
+    const historicalStart = await request(app)
+      .post('/api/v1/sessions')
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ name: 'Historical Session', startedAt: historicalTimestamp });
+    expect(historicalStart.status).toBe(201);
+    const historicalSessionId = historicalStart.body.data.id as string;
+
+    const historicalComplete = await request(app)
+      .post(`/api/v1/sessions/${historicalSessionId}/complete`)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ completedAt: historicalTimestamp });
+    expect(historicalComplete.status).toBe(200);
+
+    const historicalQuickLog = await request(app)
+      .post('/api/v1/sessions/quick-log')
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({
+        exerciseId: abCrunchId,
+        sessionId: historicalSessionId,
+        sets: [
+          { setNumber: 1, setType: 'working', weightKg: 30, reps: 10, jointDiscomfort: false },
+        ],
+      });
+    expect(historicalQuickLog.status).toBe(200);
+    expect(historicalQuickLog.body.data.session.completedAt).toBe(historicalTimestamp);
+    expect(historicalQuickLog.body.data.sets[0].completedAt).toBe(historicalTimestamp);
   });
 });
